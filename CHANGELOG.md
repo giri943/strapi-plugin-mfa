@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0
+
+First stable release for Strapi 4. Same code as `1.0.0-beta.0`, now tested from npm in a production Strapi 4.26 project on PostgreSQL, installed with yarn.
+
 ## 1.0.0-beta.0
 
 First beta for Strapi 4 (JavaScript and TypeScript projects).
