@@ -35,6 +35,8 @@ Works with Strapi 4.15 or later, in JavaScript and TypeScript projects, on Node 
 
 ```bash
 npm install strapi-plugin-mfa
+# or
+yarn add strapi-plugin-mfa
 ```
 
 **2. Add an encryption key to `.env`**
@@ -82,8 +84,9 @@ export default ({ env }) => ({
 **4. Rebuild and restart**
 
 ```bash
-npm run build
-npm run develop
+npm run build && npm run develop
+# or
+yarn build && yarn develop
 ```
 
 Nothing changes for anyone yet. That is on purpose: you choose when to switch it on.
