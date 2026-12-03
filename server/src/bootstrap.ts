@@ -1,19 +1,20 @@
 import { version } from '../../package.json';
 import { PLUGIN_ID } from './constants';
 import guard from './middlewares/guard';
+import lifecycle from './middlewares/lifecycle';
 import pages from './middlewares/pages';
 import type { Strapi } from './types';
 
 const PURGE_INTERVAL_MS = 60 * 60 * 1000;
 
 export default async ({ strapi }: { strapi: Strapi }) => {
-  await strapi.admin.services.permission.actionProvider.registerMany([
+  await strapi.service('admin::permission').actionProvider.registerMany([
     { section: 'plugins', displayName: 'Read settings', uid: 'settings.read', pluginName: PLUGIN_ID },
     { section: 'plugins', displayName: 'Change settings', uid: 'settings.update', pluginName: PLUGIN_ID },
     { section: 'plugins', displayName: 'Reset a user', uid: 'users.reset', pluginName: PLUGIN_ID },
   ]);
 
-  if (!strapi.config.get('plugin.mfa.enabled', true)) {
+  if (!strapi.config.get('plugin::mfa.enabled', true)) {
     strapi.log.warn('[mfa] Disabled by config: admin sign-in does not ask for a second step');
     return;
   }
@@ -34,6 +35,7 @@ export default async ({ strapi }: { strapi: Strapi }) => {
   // Bootstrap runs after Strapi's own middlewares, so security and CORS headers still apply.
   strapi.server.use(pages(strapi, version));
   strapi.server.use(guard(strapi));
+  strapi.server.use(lifecycle(strapi));
 
   // Deleted admins leave no MFA rows behind for a future user with a reused id.
   strapi.db.lifecycles.subscribe({

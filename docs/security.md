@@ -10,13 +10,15 @@ It does **not** protect against malware on the admin's computer, a stolen token 
 
 ## How enforcement works
 
-- Every request with a valid admin JWT goes through a middleware that runs after Strapi's own security, CORS and body middlewares.
-- A token counts as verified only if the SHA-256 of the token is stored in `mfa_sessions` for the same user and has not expired. Tokens themselves are never stored.
-- Until the token is verified, the only calls it can make are the ones the admin needs to boot and show the MFA page, the MFA endpoints themselves, token renewal and sign-out. Everything else returns `403` with `details.code = "MFA_REQUIRED"`. A `403` is used deliberately: Strapi 4's admin signs the user out on `401`.
+- Every request with a valid admin token goes through a middleware that runs after Strapi's own security, CORS and body middlewares.
+- Verification belongs to one sign-in. On Strapi 5.24 and later that is Strapi's admin session (the `sessionId` in the access token); on 5.0 to 5.23 it is the token itself. `mfa_sessions` stores the SHA-256 of the session id or token, for the same user, with an expiry. Tokens and session ids themselves are never stored.
+- Until the token is verified, the only calls it can make are the ones the admin needs to boot and show the MFA page, the MFA endpoints themselves, token renewal and sign-out. Everything else returns `403` with `details.code = "MFA_REQUIRED"`. A `403` is used deliberately: Strapi's admin signs the user out on `401`.
 - The allow-list matches method and exact path. Anything not on it is checked, so unknown routes fail closed. If the state lookup fails (for example the database is down), the request fails rather than passing.
-- `POST /admin/renew-token` copies the verified state to the new token, keeping the original verification time so the *ask again after* setting still applies. Renewing a pending token gives a pending token.
-- `POST /admin/logout` deletes the verified state of that token.
-- Strapi 4 signs admin tokens with `{ id }` and a timestamp in whole seconds, so two sign-ins by the same user in the same second would produce identical tokens. The plugin wraps the admin token service to add a random `jti` to every token so a fresh sign-in can never match an already-verified token. If you set your own `jwtid` in `admin.auth.options`, the plugin leaves token creation alone; avoid doing that.
+- Renewing keeps the original verification time, so the *ask again after* setting still applies, and renewing a pending sign-in gives a pending one.
+  - Strapi 5.24+: `POST /admin/access-token` rotates the session into a child session. The verified state moves to the child only when Strapi's own session table links the two (`childId`) and both belong to the same user. Strapi keeps accepting the parent's access tokens until they expire, so the parent keeps its verified state for the access-token lifetime (30 minutes by default) and no longer.
+  - Strapi 5.0–5.23: `POST /admin/renew-token` copies the verified state to the new token.
+- `POST /admin/logout` deletes the verified state of that sign-in, found from the bearer token or, on 5.24+, the refresh cookie.
+- Strapi 5.0–5.23 sign admin tokens with `{ id }` and a timestamp in whole seconds, so two sign-ins by the same user in the same second would produce identical tokens. On those versions the plugin wraps the admin token service to add a random `jti` to every sign-in, so a fresh sign-in can never match an already-verified token. A renewal keeps the `jti` of the token it renews (only after verifying that token for the same user), so two sign-ins still never share one. If you set your own `jwtid` in `admin.auth.options`, the plugin leaves token creation alone; avoid doing that. From 5.24 every sign-in has its own session id, so this is not needed.
 
 ## Factors
 
@@ -74,12 +76,12 @@ Successful verifications, setups, replacements, removals, recovery-code use, loc
 - Email is a weaker second factor than an app. Leave it off unless your admins need it.
 - If `encryptionKey` is not set (development only), rotating `ADMIN_JWT_SECRET` makes stored authenticator secrets unreadable. Users can still sign in with recovery codes, and an admin can reset them.
 - The 10-a-minute limiter lives in memory per server. The database lockout is the limit that holds across servers.
-- With *Ask again after* set to `0`, a verified session can be renewed for as long as Strapi keeps renewing the token. Set a number of days if you want periodic re-checks.
+- With *Ask again after* set to `0`, a verified sign-in lasts as long as Strapi keeps it alive (its session limits from 5.24, token renewal before that). Set a number of days if you want periodic re-checks.
 - A token that has not passed MFA can still read `GET /admin/information` (Strapi and Node versions), because the admin needs it to boot.
 
 ## OWASP Top 10 (2021)
 
-Reviewed against the plugin's own code and the Strapi 4.26 internals it hooks into.
+Reviewed against the plugin's own code and the Strapi 5 internals it hooks into, from 5.0.0 to 5.65.0.
 
 | Category | Status | How the plugin handles it |
 | --- | --- | --- |
@@ -89,7 +91,7 @@ Reviewed against the plugin's own code and the Strapi 4.26 internals it hooks in
 | A04 Insecure Design | Addressed | Pending tokens cannot enrol. Factor changes need a fresh code, and replacing the app signs out other sessions. Turning email off cannot downgrade anyone to password-only. Lockout is per user across all methods. |
 | A05 Security Misconfiguration | Addressed | Safe defaults: lockout on, email off, nothing enforced until an admin chooses. Strict CSP, `X-Frame-Options: DENY`, `no-store` on the MFA pages. Startup fails in production without an encryption key. |
 | A06 Vulnerable and Outdated Components | Addressed | Two runtime dependencies (`jsonwebtoken`, `qrcode-generator`), `npm audit` clean at release. Strapi packages are peer dependencies from your project. |
-| A07 Identification and Authentication Failures | Addressed | The purpose of the plugin. Atomic attempt counting and single-use codes under concurrency, TOTP replay protection, per-user rate limit, unique `jti` per admin token. |
+| A07 Identification and Authentication Failures | Addressed | The purpose of the plugin. Atomic attempt counting and single-use codes under concurrency, TOTP replay protection, per-user rate limit, sign-ins tied to Strapi's own sessions from 5.24, unique `jti` per sign-in before that. |
 | A08 Software and Data Integrity Failures | Addressed | Page scripts and styles are served from the package itself, with no CDN. No untrusted data is deserialised. GCM authenticates every stored secret. |
 | A09 Security Logging and Monitoring Failures | Addressed | Wrong codes, lockouts, rate-limit hits (with IP), setups, removals, resets and settings changes are logged. Secrets and codes are never logged. |
 | A10 Server-Side Request Forgery | Not applicable | The plugin makes no outbound requests. Email goes through your configured Strapi email provider. |

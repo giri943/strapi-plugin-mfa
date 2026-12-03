@@ -1,7 +1,7 @@
 {
   "name": "strapi-plugin-mfa",
-  "version": "1.0.0",
-  "description": "Two-factor authentication (2FA / MFA) for the Strapi 4 admin panel. TOTP authenticator apps, recovery codes and optional email codes, required for everyone or per role. Free, no Enterprise licence.",
+  "version": "2.0.0-beta.0",
+  "description": "Two-factor authentication (2FA / MFA) for the Strapi 5 admin panel. TOTP authenticator apps, recovery codes and optional email codes, required for everyone or per role. Works on every Strapi 5 release. Free, no Enterprise licence.",
   "license": "MIT",
   "author": "Girish Soman (https://github.com/giri943)",
   "repository": {
@@ -19,8 +19,8 @@
   "keywords": [
     "strapi",
     "strapi-plugin",
-    "strapi4",
-    "strapi-v4",
+    "strapi5",
+    "strapi-v5",
     "strapi-2fa",
     "strapi-mfa",
     "2fa",
@@ -45,12 +45,14 @@
   "exports": {
     "./package.json": "./package.json",
     "./strapi-admin": {
+      "types": "./dist/admin/src/index.d.ts",
       "source": "./admin/src/index.ts",
       "import": "./dist/admin/index.mjs",
       "require": "./dist/admin/index.js",
       "default": "./dist/admin/index.js"
     },
     "./strapi-server": {
+      "types": "./dist/server/src/index.d.ts",
       "source": "./server/src/index.ts",
       "import": "./dist/server/index.mjs",
       "require": "./dist/server/index.js",
@@ -60,39 +62,45 @@
   "files": [
     "dist",
     "docs",
-    "strapi-admin.js",
-    "strapi-server.js",
     "CHANGELOG.md",
     "LICENSE",
     "README.md"
   ],
   "scripts": {
-    "build": "strapi plugin:build --force",
+    "build": "strapi-plugin build",
     "prepublishOnly": "npm run check",
-    "watch": "strapi plugin:watch",
-    "watch:link": "strapi plugin:watch:link",
-    "verify": "strapi plugin:verify",
+    "watch": "strapi-plugin watch",
+    "watch:link": "strapi-plugin watch:link",
+    "verify": "strapi-plugin verify",
     "pack:local": "node scripts/pack-local.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:ts:front": "tsc -p admin/tsconfig.json --noEmit",
     "test:ts:back": "tsc -p server/tsconfig.json --noEmit",
     "test:ts:tests": "tsc -p server/tsconfig.test.json --noEmit",
-    "check": "npm run test:ts:back && npm run test:ts:front && npm run test:ts:tests && npm run test && npm run build"
+    "check": "npm run test:ts:back && npm run test:ts:front && npm run test:ts:tests && npm run test && npm run build",
+    "compat": "node scripts/compat/app.mjs"
   },
   "dependencies": {
     "jsonwebtoken": "^9.0.3",
     "qrcode-generator": "^2.0.4"
   },
   "peerDependencies": {
-    "@strapi/design-system": "^1.6.0",
-    "@strapi/helper-plugin": "^4.15.0",
-    "@strapi/icons": "^1.6.0",
-    "@strapi/strapi": "^4.15.0",
+    "@strapi/design-system": "^2.0.0-rc.11",
+    "@strapi/icons": "^2.0.0-rc.11",
+    "@strapi/strapi": "^5.0.0",
     "react": "^17.0.0 || ^18.0.0",
     "react-dom": "^17.0.0 || ^18.0.0",
-    "react-router-dom": "^5.2.0",
-    "styled-components": "^5.2.1"
+    "react-router-dom": "^6.0.0",
+    "styled-components": "^6.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@strapi/design-system": {
+      "optional": true
+    },
+    "@strapi/icons": {
+      "optional": true
+    }
   },
   "strapi": {
     "kind": "plugin",
@@ -101,22 +109,21 @@
     "description": "Authenticator app (TOTP), recovery codes and optional email codes for admin sign-in."
   },
   "devDependencies": {
-    "@strapi/design-system": "^1.19.0",
-    "@strapi/helper-plugin": "^4.26.2",
-    "@strapi/icons": "^1.19.0",
-    "@strapi/strapi": "^4.26.2",
-    "@strapi/typescript-utils": "^4.26.2",
+    "@strapi/design-system": "2.3.1",
+    "@strapi/icons": "2.3.1",
+    "@strapi/sdk-plugin": "^6.1.1",
+    "@strapi/strapi": "5.65.0",
+    "@strapi/typescript-utils": "5.65.0",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^20.19.43",
     "@types/react": "^18.3.32",
     "@types/react-dom": "^18.3.7",
-    "@types/react-router-dom": "^5.3.3",
-    "@types/styled-components": "^5.1.32",
     "prettier": "^3.10.1",
+    "puppeteer-core": "^23.11.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "^5.3.4",
-    "styled-components": "^5.3.3",
+    "react-router-dom": "^6.30.3",
+    "styled-components": "^6.4.0",
     "typescript": "~5.6.0",
     "vitest": "^3.2.7"
   }

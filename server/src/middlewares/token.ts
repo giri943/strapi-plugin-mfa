@@ -5,10 +5,9 @@ export function bearerToken(ctx: KoaContext): string | null {
   return scheme && scheme.toLowerCase() === 'bearer' && token ? token : null;
 }
 
-// Returns the admin user id when the token is a valid admin JWT.
+// Returns the admin user id when the token is a valid admin token for this Strapi version.
 export function adminUserId(strapi: Strapi, token: string): number | null {
-  const { payload, isValid } = strapi.service('admin::token').decodeJwtToken(token);
-  return isValid && payload && payload.id != null ? Number(payload.id) : null;
+  return strapi.plugin('mfa').service('auth').decode(token)?.userId ?? null;
 }
 
 export function sendError(

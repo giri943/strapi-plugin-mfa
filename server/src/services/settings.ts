@@ -55,7 +55,7 @@ export default ({ strapi }: { strapi: Strapi }) => {
   let cachedUntil = 0;
 
   // Short-lived so other instances pick up changes within the cache window.
-  const ttlMs = () => strapi.config.get('plugin.mfa.cacheSeconds', 15) * 1000;
+  const ttlMs = () => strapi.config.get('plugin::mfa.cacheSeconds', 15) * 1000;
 
   return {
     async get(): Promise<Settings> {

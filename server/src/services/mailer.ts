@@ -5,7 +5,7 @@ export class EmailSendError extends Error {}
 export default ({ strapi }: { strapi: Strapi }) => ({
   // Throws EmailSendError so callers can tell the user the code never left.
   async sendCode(user: AdminUser, code: string, ttlMinutes: number) {
-    const issuer: string = strapi.config.get('plugin.mfa.issuer', 'Strapi');
+    const issuer: string = strapi.config.get('plugin::mfa.issuer', 'Strapi');
     const emailPlugin = strapi.plugin('email');
     if (!emailPlugin) throw new EmailSendError('The email plugin is not installed');
 

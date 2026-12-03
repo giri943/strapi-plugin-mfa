@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.0.0-beta.0
+
+First beta for Strapi 5, from 5.0.0 to the latest release, in JavaScript and TypeScript projects. Strapi 4 stays on 1.x (`npm install strapi-plugin-mfa@1`, `v4` branch).
+
+- Works with both Strapi 5 sign-in models, detected automatically:
+  - 5.24 and later (sessions with short access tokens): the second step belongs to Strapi's admin session. It moves to the refreshed session only when Strapi's own session table links them, and the replaced session keeps it only for the access-token lifetime.
+  - 5.0 to 5.23 (one token per sign-in): same behaviour as 1.x, including the unique `jti` on admin tokens. A renewed token keeps its sign-in's `jti`, because the Strapi 5 admin renews the token whenever it changes and would otherwise renew without end.
+- Sign-out clears the second step also when the admin signs out with only the refresh cookie.
+- The MFA page finds the admin token wherever the Strapi release keeps it (localStorage, sessionStorage or the `jwtToken` cookie, including a custom `admin.auth.cookie.name`), and refreshes an expired access token instead of sending the admin back to the login page.
+- The admin redirects to the MFA page as soon as any admin request is refused with `MFA_REQUIRED`.
+- Settings page rebuilt on Design System 2, using only components available since Strapi 5.0.0. `@strapi/design-system` and `@strapi/icons` are optional peer dependencies, so the plugin always uses the copy your Strapi version ships.
+- Same database tables and columns as 1.x.
+
 ## 1.0.0
 
 First stable release for Strapi 4. Same code as `1.0.0-beta.0`, now tested from npm in a production Strapi 4.26 project on PostgreSQL, installed with yarn.

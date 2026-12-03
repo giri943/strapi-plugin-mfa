@@ -72,7 +72,6 @@ $RECYCLE.BIN/
 *.tsv
 *.xlsx
 !server/tests/fixtures/**/*.csv
-!playground-v4/fixtures/**/*.csv
 
 
 ############################
@@ -170,9 +169,12 @@ coverage
 .claude/
 .kiro/
 
-# Old-Strapi compatibility check app
+# Throwaway Strapi apps made by scripts/compat/app.mjs
 .compat-*/
 
 # Strapi admin build cache
 .strapi/
 *.tsbuildinfo
+
+# The Strapi 4 playground lives on the v4 branch
+playground-v4/

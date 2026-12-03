@@ -7,11 +7,13 @@ const fakeStrapi = (state: SessionState, validIds: Record<string, number> = { go
   return {
     resolve,
     strapi: {
-      service: () => ({
-        decodeJwtToken: (token: string) =>
-          token in validIds ? { isValid: true, payload: { id: validIds[token] } } : { isValid: false, payload: null },
+      config: { get: (_key: string, fallback?: unknown) => fallback },
+      plugin: () => ({
+        service: (name: string) =>
+          name === 'auth'
+            ? { decode: (token: string) => (token in validIds ? { userId: validIds[token], key: token } : null) }
+            : { resolve },
       }),
-      plugin: () => ({ service: () => ({ resolve }) }),
     },
   };
 };
@@ -29,6 +31,8 @@ describe('isAllowedWhilePending', () => {
     expect(isAllowedWhilePending('GET', '/admin/users/me')).toBe(true);
     expect(isAllowedWhilePending('get', '/admin/users/me/')).toBe(true);
     expect(isAllowedWhilePending('POST', '/mfa/verify')).toBe(true);
+    expect(isAllowedWhilePending('POST', '/admin/renew-token')).toBe(true);
+    expect(isAllowedWhilePending('POST', '/admin/access-token')).toBe(true);
     expect(isAllowedWhilePending('PUT', '/admin/users/me')).toBe(false);
     expect(isAllowedWhilePending('POST', '/admin/project-settings')).toBe(false);
     expect(isAllowedWhilePending('GET', '/admin/users')).toBe(false);
@@ -54,7 +58,7 @@ describe('guard', () => {
     await guard(strapi)(context, next);
     expect(next).not.toHaveBeenCalled();
     expect(context.status).toBe(403);
-    expect(context.body).toMatchObject({ error: { status: 403, details: { code: 'MFA_REQUIRED', state: 'challenge' } } });
+    expect(context.body).toMatchObject({ error: { status: 403, details: { code: 'MFA_REQUIRED', state: 'challenge', adminPath: '/admin' } } });
   });
 
   it('lets a pending token reach the allow-list', async () => {

@@ -1,6 +1,6 @@
 <img src="https://raw.githubusercontent.com/giri943/strapi-plugin-mfa/main/docs/logo.png" alt="" width="80" height="80" align="right">
 
-# Two-factor authentication (2FA) for Strapi 4
+# Two-factor authentication (2FA) for Strapi 5
 
 [![npm](https://img.shields.io/npm/v/strapi-plugin-mfa)](https://www.npmjs.com/package/strapi-plugin-mfa)
 [![CI](https://github.com/giri943/strapi-plugin-mfa/actions/workflows/ci.yml/badge.svg)](https://github.com/giri943/strapi-plugin-mfa/actions/workflows/ci.yml)
@@ -27,7 +27,16 @@ Free and open source. No Strapi Enterprise licence needed.
 - **Enforced on the server.** Until the code is entered, the admin API refuses every request. It is not just a screen in front of the dashboard.
 - **Safe defaults.** Lockout after 5 wrong codes, codes can't be reused (even by parallel requests), secrets are encrypted in the database, and changing your methods asks for a fresh code first.
 
-Works with Strapi 4.15 or later, in JavaScript and TypeScript projects, on Node 18 or later. Strapi 5 support is planned for version 2.
+## Compatibility
+
+| Strapi | Plugin | Install |
+| --- | --- | --- |
+| 5.0.0 and later | 2.x | `npm install strapi-plugin-mfa` |
+| 4.15 to 4.26 | 1.x | `npm install strapi-plugin-mfa@1` ([`v4` branch](https://github.com/giri943/strapi-plugin-mfa/tree/v4)) |
+
+Version 2 works in JavaScript and TypeScript projects on every Strapi 5 release, from 5.0.0 to the latest. Strapi 5.24 changed how admin sign-in works (short access tokens and refreshable sessions); the plugin detects which kind your Strapi uses, so there is nothing to configure. Every change is tested end to end on Strapi 5.0.0, 5.23.6, 5.24.2 and the latest 5.x, in a JavaScript and a TypeScript project each, and the latest release is tested again every week.
+
+> 2.x is in beta. Until 2.0.0 is out, install it with `npm install strapi-plugin-mfa@beta`.
 
 ## Install
 
@@ -70,7 +79,9 @@ module.exports = ({ env }) => ({
 `config/plugins.ts` (TypeScript projects)
 
 ```ts
-export default ({ env }) => ({
+import type { Core } from '@strapi/strapi';
+
+export default ({ env }: Core.Config.Shared.ConfigParams) => ({
   mfa: {
     enabled: true,
     config: {
@@ -80,6 +91,8 @@ export default ({ env }) => ({
   },
 });
 ```
+
+On early Strapi 5 releases that have no `Core.Config.Shared` type, drop the import and write `({ env })`.
 
 **4. Rebuild and restart**
 
@@ -141,7 +154,9 @@ Email codes go out through Strapi's own email plugin, so they work with whatever
 ## Good to know
 
 - The admin panel must be served by Strapi on the same domain as the API, which is the default setup.
-- Strapi 4 gives two logins in the same second the same token. The plugin adds a random ID to every admin token so that can never let a new login reuse a verified one.
+- From Strapi 5.24, the second step belongs to Strapi's admin session: it carries over when the session refreshes its token and ends when the session ends. Before 5.24, Strapi gives two logins in the same second the same token, so the plugin adds a random ID to every admin token.
+- Upgrading from Strapi 4? Version 2 uses the same `mfa_users` and `mfa_sessions` tables as version 1.
+- On an older Strapi 5 release, a fresh `npm install` without a lockfile can add a newer `@strapi/admin` next to the one your Strapi uses. Two admin versions in one build can break the admin, for example by signing you out right after login. `npm ls @strapi/admin` should show one version; if not, add `@strapi/admin` (and the other `@strapi/*` packages) at your Strapi version to `package.json`.
 - Two tables are added: `mfa_users` and `mfa_sessions`. They are hidden from the Content Manager.
 - Seeing the users list or resetting someone also needs Strapi's own **Users → Read** permission, and only a super admin can reset a super admin.
 - Running several Strapi servers? Changes such as a reset reach the other servers within 15 seconds.
@@ -150,7 +165,7 @@ How it protects you, and its OWASP Top 10 review, are in [docs/security.md](docs
 
 ## Support this project
 
-This plugin is free and built in my spare time. If it helps your team or gets you through a security audit, please consider [sponsoring me on GitHub](https://github.com/sponsors/giri943). It keeps fixes coming and pays for the Strapi 5 version.
+This plugin is free and built in my spare time. If it helps your team or gets you through a security audit, please consider [sponsoring me on GitHub](https://github.com/sponsors/giri943). It keeps fixes coming.
 
 ## Feedback
 
@@ -160,9 +175,19 @@ Found a bug or have an idea? [Open an issue](https://github.com/giri943/strapi-p
 
 ```bash
 npm install
-npm run check                                     # types, unit tests, build
-npm run pack:local -- --install ./playground-v4   # try it in the bundled Strapi 4 app
+npm run check                                          # types, unit tests, build
+npm run pack:local -- --install ../my-strapi-5-project  # try it in your own Strapi 5 app
 ```
+
+To try or test it in a fresh Strapi app of any 5.x version, in JavaScript or TypeScript:
+
+```bash
+npm run compat -- create --strapi 5.0.0 --lang js   # new app in .compat-5.0.0-js
+npm run compat -- dev    --strapi 5.0.0 --lang js   # strapi develop on http://localhost:1337/admin
+npm run compat -- test   --strapi 5.0.0 --lang js --ui   # API and browser tests
+```
+
+`--strapi latest` uses the newest release. The browser tests need Chrome or Edge (or `CHROME_PATH`). The [compatibility workflow](.github/workflows/compat.yml) runs the same tests on every push and weekly. The Strapi 4 playground is on the [`v4` branch](https://github.com/giri943/strapi-plugin-mfa/tree/v4).
 
 ## Licence
 

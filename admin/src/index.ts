@@ -17,14 +17,14 @@ export default {
         {
           id: 'account',
           intlLabel: { id: `${pluginId}.settings.account`, defaultMessage: 'My account' },
-          to: `/settings/${pluginId}/account`,
+          to: `${pluginId}/account`,
           Component: () => import('./pages/AccountRedirect'),
           permissions: [],
         },
         {
           id: 'policy',
           intlLabel: { id: `${pluginId}.settings.policy`, defaultMessage: 'Policy and users' },
-          to: `/settings/${pluginId}/policy`,
+          to: `${pluginId}/policy`,
           Component: () => import('./pages/SettingsPage'),
           permissions: [{ action: 'plugin::mfa.settings.read', subject: null }],
         },

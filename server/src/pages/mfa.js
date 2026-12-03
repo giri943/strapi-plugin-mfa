@@ -13,10 +13,35 @@
     recovery: 'Use a recovery code',
   };
 
-  // The admin stores its JWT as a JSON string in one of the two storages.
-  function readToken() {
-    const raw = localStorage.getItem('jwtToken') || sessionStorage.getItem('jwtToken');
-    if (!raw) return null;
+  const TOKEN_KEY = 'jwtToken';
+  const TOKEN_COOKIE = document.body.getAttribute('data-token-cookie') || TOKEN_KEY;
+
+  function readCookie(name) {
+    let value = null;
+    document.cookie.split(';').forEach(function (part) {
+      const index = part.indexOf('=');
+      if (index > 0 && part.slice(0, index).trim() === name) {
+        try {
+          value = decodeURIComponent(part.slice(index + 1).trim());
+        } catch (error) {
+          value = null;
+        }
+      }
+    });
+    return value;
+  }
+
+  // Strapi 5 keeps the admin token in localStorage, sessionStorage or a cookie, by release.
+  const SOURCES = [
+    { name: 'local', read: function () { return localStorage.getItem(TOKEN_KEY); },
+      write: function (value) { localStorage.setItem(TOKEN_KEY, JSON.stringify(value)); } },
+    { name: 'session', read: function () { return sessionStorage.getItem(TOKEN_KEY); },
+      write: function (value) { sessionStorage.setItem(TOKEN_KEY, JSON.stringify(value)); } },
+    { name: 'cookie', read: function () { return readCookie(TOKEN_COOKIE); },
+      write: function (value) { document.cookie = TOKEN_COOKIE + '=' + encodeURIComponent(value) + '; Path=/'; } },
+  ];
+
+  function parse(raw) {
     try {
       return JSON.parse(raw);
     } catch (error) {
@@ -24,7 +49,41 @@
     }
   }
 
-  const token = readToken();
+  let source = null;
+  function readToken() {
+    for (let i = 0; i < SOURCES.length; i += 1) {
+      const raw = SOURCES[i].read();
+      if (raw) {
+        source = SOURCES[i];
+        return parse(raw);
+      }
+    }
+    return null;
+  }
+
+  let token = readToken();
+
+  // Strapi 5.24+ access tokens are short-lived; the refresh cookie gets a new one.
+  async function refreshToken() {
+    try {
+      const response = await fetch('/admin/access-token', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      if (!response.ok) return false;
+      const json = await response.json();
+      const next = json && json.data && json.data.token;
+      if (typeof next !== 'string') return false;
+      token = next;
+      // Stored where the admin reads it, so it does not return with the replaced token.
+      if (source) source.write(next);
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
 
   function goLogin() {
     location.replace(BASE + '/auth/login');
@@ -46,7 +105,7 @@
     return inAdmin && !isMfa ? url.pathname + url.search + url.hash : fallback;
   }
 
-  async function api(method, path, body) {
+  async function api(method, path, body, retried) {
     const response = await fetch(path, {
       method,
       credentials: 'same-origin',
@@ -61,6 +120,9 @@
       json = await response.json();
     } catch (error) {
       json = null;
+    }
+    if (response.status === 401 && !retried && path !== '/admin/logout' && (await refreshToken())) {
+      return api(method, path, body, true);
     }
     if (response.status === 401) {
       goLogin();
@@ -197,9 +259,12 @@
     } catch (error) {
       // Signing out locally is enough when the server call fails.
     }
-    ['jwtToken', 'userInfo'].forEach(function (key) {
+    [TOKEN_KEY, 'userInfo', 'isLoggedIn'].forEach(function (key) {
       localStorage.removeItem(key);
       sessionStorage.removeItem(key);
+    });
+    [BASE + '/', '/'].forEach(function (path) {
+      document.cookie = TOKEN_COOKIE + '=; Path=' + path + '; Expires=Thu, 01 Jan 1970 00:00:01 GMT';
     });
     goLogin();
   }

@@ -1,54 +1,41 @@
 import { randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
-import { bearerToken } from './middlewares/token';
-import type { KoaContext, Next, Strapi } from './types';
+import type { Strapi } from './types';
 
-type Route = { method: string; path: string; config?: { middlewares?: unknown[] } };
+const JTI = /^[0-9a-f-]{36}$/;
 
-const addRouteMiddleware = (strapi: Strapi, method: string, path: string, middleware: unknown) => {
-  const routes: Route[] = strapi.admin?.routes?.admin?.routes ?? [];
-  const route = routes.find((r) => r.method === method && r.path === path);
-  if (!route) {
-    strapi.log.warn(`[mfa] Admin route ${method} ${path} not found; MFA may not carry over correctly`);
-    return;
+// A renewal keeps its sign-in's jti, so same-second renewals match, as in Strapi.
+const renewedTokenId = (strapi: Strapi, secret: string, userId: number): string | null => {
+  const ctx = strapi.requestContext?.get?.();
+  if (ctx?.method !== 'POST' || ctx?.path !== '/admin/renew-token') return null;
+  try {
+    const payload = jwt.verify(ctx.request?.body?.token, secret) as { id?: unknown; jti?: unknown };
+    if (payload?.id !== userId || typeof payload.jti !== 'string' || !JTI.test(payload.jti)) return null;
+    return payload.jti;
+  } catch {
+    return null;
   }
-  route.config = route.config ?? {};
-  route.config.middlewares = [...(route.config.middlewares ?? []), middleware];
 };
 
-// Strapi signs only {id} with a seconds timestamp, so same-second logins share a token.
+// Strapi 5.0–5.23 sign only {id} with a seconds timestamp, so same-second logins share a token.
 const addUniqueTokenId = (strapi: Strapi) => {
-  strapi.container.get('services').extend('admin::token', (service: Strapi) => ({
-    ...service,
-    createJwtToken(user: { id: number }) {
-      const { options, secret } = service.getTokenOptions();
-      if (options?.jwtid) return service.createJwtToken(user);
-      return jwt.sign({ id: user.id }, secret, { ...options, jwtid: randomUUID() });
-    },
-  }));
+  // Strapi 5.24+ issue session tokens instead and no longer use this service to sign in.
+  if (typeof strapi.sessionManager === 'function') return;
+  strapi.get('services').extend('admin::token', (service: Strapi) => {
+    if (typeof service?.createJwtToken !== 'function' || typeof service?.getTokenOptions !== 'function') return service;
+    return {
+      ...service,
+      createJwtToken(user: { id: number }) {
+        const { options, secret } = service.getTokenOptions();
+        if (options?.jwtid) return service.createJwtToken(user);
+        const jwtid = renewedTokenId(strapi, secret, user.id) ?? randomUUID();
+        return jwt.sign({ id: user.id }, secret, { ...options, jwtid });
+      },
+    };
+  });
 };
 
 export default ({ strapi }: { strapi: Strapi }) => {
-  if (!strapi.config.get('plugin.mfa.enabled', true)) return;
-
+  if (!strapi.config.get('plugin::mfa.enabled', true)) return;
   addUniqueTokenId(strapi);
-
-  // A renewed token inherits the verified state of the token it replaces.
-  addRouteMiddleware(strapi, 'POST', '/renew-token', async (ctx: KoaContext, next: Next) => {
-    const oldToken = ctx.request.body?.token;
-    await next();
-    const newToken = ctx.body?.data?.token;
-    if (typeof oldToken === 'string' && typeof newToken === 'string') {
-      await strapi.plugin('mfa').service('sessions').carryOver(oldToken, newToken);
-    }
-  });
-
-  addRouteMiddleware(strapi, 'POST', '/logout', async (ctx: KoaContext, next: Next) => {
-    const token = bearerToken(ctx);
-    await next();
-    if (token) {
-      await strapi.plugin('mfa').service('sessions').remove(token);
-      strapi.plugin('mfa').service('state').invalidate(token);
-    }
-  });
 };

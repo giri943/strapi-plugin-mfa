@@ -18,7 +18,7 @@ export default ({ strapi }: { strapi: Strapi }) => {
           })),
           emailConfigured: Boolean(strapi.plugin('email')),
           keySource: service('crypto').keySource(),
-          enabled: strapi.config.get('plugin.mfa.enabled', true),
+          enabled: strapi.config.get('plugin::mfa.enabled', true),
         },
       };
     },

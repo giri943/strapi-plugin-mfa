@@ -46,7 +46,7 @@ export default ({ strapi }: { strapi: Strapi }) => {
   return {
     async status(ctx: KoaContext) {
       const { token, user } = context(ctx);
-      if (!strapi.config.get('plugin.mfa.enabled', true)) {
+      if (!strapi.config.get('plugin::mfa.enabled', true)) {
         ctx.body = { data: { state: 'verified', disabled: true, adminPath: adminBasePath(strapi) } };
         return;
       }

@@ -1,5 +1,6 @@
 // Blocks admin API calls from tokens that have not passed MFA yet.
 import type { KoaContext, Next, Strapi } from '../types';
+import { adminBasePath } from './pages';
 import { adminUserId, bearerToken, sendError } from './token';
 
 // Just enough for the admin to boot, show the MFA page and sign out.
@@ -13,6 +14,7 @@ export const ALLOWED_WHILE_PENDING = new Set([
   'GET /admin/users/me',
   'GET /admin/users/me/permissions',
   'POST /admin/renew-token',
+  'POST /admin/access-token',
   'POST /admin/logout',
   'GET /mfa/status',
   'POST /mfa/verify',
@@ -40,5 +42,6 @@ export default (strapi: Strapi) =>
 
     return sendError(ctx, 403, 'MFA_REQUIRED', 'Multi-factor authentication required', {
       state: current.state,
+      adminPath: adminBasePath(strapi),
     });
   };

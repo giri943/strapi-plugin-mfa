@@ -1,17 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ChangeEvent } from 'react';
 import {
   Alert,
   Badge,
   Box,
   Button,
-  ContentLayout,
   Dialog,
-  DialogBody,
-  DialogFooter,
+  Field,
   Flex,
   Grid,
-  GridItem,
-  HeaderLayout,
+  Loader,
   Main,
   MultiSelect,
   MultiSelectOption,
@@ -23,12 +20,14 @@ import {
   Td,
   Th,
   Thead,
-  ToggleInput,
+  Toggle,
   Tr,
   Typography,
 } from '@strapi/design-system';
 import { Check } from '@strapi/icons';
-import { LoadingIndicatorPage, useFetchClient, useNotification, useRBAC } from '@strapi/helper-plugin';
+import { Layouts, useFetchClient, useNotification, useRBAC } from '@strapi/strapi/admin';
+
+// Uses only components and props that exist from Strapi 5.0.0 (Design System 2.0.0-rc.11).
 
 type Enforcement = 'optional' | 'all' | 'roles';
 type Settings = { enforcement: Enforcement; roleIds: number[]; allowEmail: boolean; reverifyAfterDays: number };
@@ -61,15 +60,15 @@ const PERMISSIONS = {
   reset: [{ action: 'plugin::mfa.users.reset', subject: null }],
 };
 
-const message = (text: string) => ({ id: 'mfa.notification', defaultMessage: text });
-
 const errorText = (error: unknown) =>
   (error as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message ??
   'Something went wrong';
 
+const accountUrl = () => `${location.pathname.split('/settings/')[0]}/mfa/account`;
+
 export default function SettingsPage() {
   const { get, put, post } = useFetchClient();
-  const toggleNotification = useNotification();
+  const { toggleNotification } = useNotification();
   const { allowedActions } = useRBAC(PERMISSIONS);
   const canUpdate = Boolean(allowedActions.canUpdate);
   const canReset = Boolean(allowedActions.canReset);
@@ -83,9 +82,9 @@ export default function SettingsPage() {
   const load = useCallback(async () => {
     // The user list also needs admin::users.read; without it the page shows the policy only.
     const [{ data: settings }, list] = await Promise.all([
-      get('/mfa/settings'),
-      get('/mfa/users').then(
-        ({ data }: { data: { data: UserRow[] } }) => data.data,
+      get<{ data: SettingsResponse }>('/mfa/settings'),
+      get<{ data: UserRow[] }>('/mfa/users').then(
+        ({ data }) => data.data,
         () => null
       ),
     ]);
@@ -95,10 +94,18 @@ export default function SettingsPage() {
   }, [get]);
 
   useEffect(() => {
-    load().catch((error) => toggleNotification({ type: 'warning', message: message(errorText(error)) }));
+    load().catch((error) => toggleNotification({ type: 'danger', message: errorText(error) }));
   }, [load, toggleNotification]);
 
-  if (!meta || !form) return <LoadingIndicatorPage />;
+  if (!meta || !form) {
+    return (
+      <Main>
+        <Flex justifyContent="center" padding={8}>
+          <Loader>Loading two-step verification settings…</Loader>
+        </Flex>
+      </Main>
+    );
+  }
 
   const update = (patch: Partial<Settings>) => setForm({ ...form, ...patch });
 
@@ -107,9 +114,9 @@ export default function SettingsPage() {
     try {
       await put('/mfa/settings', form);
       await load();
-      toggleNotification({ type: 'success', message: message('Two-step verification settings saved') });
+      toggleNotification({ type: 'success', message: 'Two-step verification settings saved' });
     } catch (error) {
-      toggleNotification({ type: 'warning', message: message(errorText(error)) });
+      toggleNotification({ type: 'danger', message: errorText(error) });
     } finally {
       setSaving(false);
     }
@@ -119,17 +126,17 @@ export default function SettingsPage() {
     if (!resetTarget) return;
     try {
       await post(`/mfa/users/${resetTarget.id}/reset`, {});
-      toggleNotification({ type: 'success', message: message(`Two-step verification reset for ${resetTarget.email}`) });
+      toggleNotification({ type: 'success', message: `Two-step verification reset for ${resetTarget.email}` });
       setResetTarget(null);
       await load();
     } catch (error) {
-      toggleNotification({ type: 'warning', message: message(errorText(error)) });
+      toggleNotification({ type: 'danger', message: errorText(error) });
     }
   };
 
   return (
     <Main>
-      <HeaderLayout
+      <Layouts.Header
         title="Two-step verification"
         subtitle="Ask admins for a code from an authenticator app (or email) after their password."
         primaryAction={
@@ -140,7 +147,7 @@ export default function SettingsPage() {
           ) : null
         }
       />
-      <ContentLayout>
+      <Layouts.Content>
         <Flex direction="column" alignItems="stretch" gap={6}>
           {!meta.enabled && (
             <Alert variant="danger" title="Turned off" closeLabel="Close">
@@ -161,173 +168,172 @@ export default function SettingsPage() {
 
           <Box background="neutral0" hasRadius shadow="filterShadow" padding={6}>
             <Flex direction="column" alignItems="stretch" gap={4}>
-              <Typography variant="delta" as="h2">
+              <Typography variant="delta" tag="h2">
                 Policy
               </Typography>
-              <Grid gap={6}>
-                <GridItem col={6} s={12}>
-                  <SingleSelect
-                    label="Who must use two-step verification"
-                    value={form.enforcement}
-                    onChange={(value: Enforcement) => update({ enforcement: value })}
-                    disabled={!canUpdate}
-                  >
-                    <SingleSelectOption value="optional">Optional: each admin decides</SingleSelectOption>
-                    <SingleSelectOption value="all">Everyone</SingleSelectOption>
-                    <SingleSelectOption value="roles">Admins with selected roles</SingleSelectOption>
-                  </SingleSelect>
-                </GridItem>
-                <GridItem col={6} s={12}>
-                  {form.enforcement === 'roles' && (
-                    <MultiSelect
-                      label="Required for these roles"
-                      value={form.roleIds.map(String)}
-                      onChange={(values: string[]) => update({ roleIds: values.map(Number) })}
+              <Grid.Root gap={6}>
+                <Grid.Item col={6} s={12} direction="column" alignItems="stretch">
+                  <Field.Root name="enforcement">
+                    <Field.Label>Who must use two-step verification</Field.Label>
+                    <SingleSelect
+                      value={form.enforcement}
+                      onChange={(value: string | number) => update({ enforcement: value as Enforcement })}
                       disabled={!canUpdate}
-                      withTags
                     >
-                      {meta.roles.map((role) => (
-                        <MultiSelectOption key={role.id} value={String(role.id)}>
-                          {role.name}
-                        </MultiSelectOption>
-                      ))}
-                    </MultiSelect>
+                      <SingleSelectOption value="optional">Optional: each admin decides</SingleSelectOption>
+                      <SingleSelectOption value="all">Everyone</SingleSelectOption>
+                      <SingleSelectOption value="roles">Admins with selected roles</SingleSelectOption>
+                    </SingleSelect>
+                  </Field.Root>
+                </Grid.Item>
+                <Grid.Item col={6} s={12} direction="column" alignItems="stretch">
+                  {form.enforcement === 'roles' && (
+                    <Field.Root name="roleIds">
+                      <Field.Label>Required for these roles</Field.Label>
+                      <MultiSelect
+                        value={form.roleIds.map(String)}
+                        onChange={(values: string[]) => update({ roleIds: values.map(Number) })}
+                        disabled={!canUpdate}
+                        withTags
+                      >
+                        {meta.roles.map((role) => (
+                          <MultiSelectOption key={role.id} value={String(role.id)}>
+                            {role.name}
+                          </MultiSelectOption>
+                        ))}
+                      </MultiSelect>
+                    </Field.Root>
                   )}
-                </GridItem>
-                <GridItem col={6} s={12}>
-                  <ToggleInput
-                    label="Allow email codes"
+                </Grid.Item>
+                <Grid.Item col={6} s={12} direction="column" alignItems="stretch">
+                  <Field.Root
+                    name="allowEmail"
                     hint="Email is weaker than an app. Turning it off stops new email setups; admins who only use email keep it."
-                    onLabel="On"
-                    offLabel="Off"
-                    checked={form.allowEmail}
-                    onChange={(event: { target: { checked: boolean } }) => update({ allowEmail: event.target.checked })}
-                    disabled={!canUpdate}
-                  />
-                </GridItem>
-                <GridItem col={6} s={12}>
-                  <NumberInput
-                    label="Ask again after (days)"
-                    hint="0 means once per sign-in session."
-                    value={form.reverifyAfterDays}
-                    onValueChange={(value: number | undefined) =>
-                      update({ reverifyAfterDays: Math.max(0, Math.round(value ?? 0)) })
-                    }
-                    disabled={!canUpdate}
-                  />
-                </GridItem>
-              </Grid>
+                  >
+                    <Field.Label>Allow email codes</Field.Label>
+                    <Toggle
+                      onLabel="On"
+                      offLabel="Off"
+                      checked={form.allowEmail}
+                      onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                        update({ allowEmail: event.target.checked })
+                      }
+                      disabled={!canUpdate}
+                    />
+                    <Field.Hint />
+                  </Field.Root>
+                </Grid.Item>
+                <Grid.Item col={6} s={12} direction="column" alignItems="stretch">
+                  <Field.Root name="reverifyAfterDays" hint="0 means once per sign-in session.">
+                    <Field.Label>Ask again after (days)</Field.Label>
+                    <NumberInput
+                      value={form.reverifyAfterDays}
+                      onValueChange={(value: number | undefined) =>
+                        update({ reverifyAfterDays: Math.max(0, Math.round(value ?? 0)) })
+                      }
+                      disabled={!canUpdate}
+                    />
+                    <Field.Hint />
+                  </Field.Root>
+                </Grid.Item>
+              </Grid.Root>
             </Flex>
           </Box>
 
           {users && (
-          <Box background="neutral0" hasRadius shadow="filterShadow" padding={6}>
-            <Flex direction="column" alignItems="stretch" gap={4}>
-              <Typography variant="delta" as="h2">
-                Admin users
-              </Typography>
-              <Table colCount={6} rowCount={users.length + 1}>
-                <Thead>
-                  <Tr>
-                    <Th>
-                      <Typography variant="sigma">User</Typography>
-                    </Th>
-                    <Th>
-                      <Typography variant="sigma">Roles</Typography>
-                    </Th>
-                    <Th>
-                      <Typography variant="sigma">Methods</Typography>
-                    </Th>
-                    <Th>
-                      <Typography variant="sigma">Recovery codes</Typography>
-                    </Th>
-                    <Th>
-                      <Typography variant="sigma">Last verified</Typography>
-                    </Th>
-                    <Th>
-                      <Typography variant="sigma">Action</Typography>
-                    </Th>
-                  </Tr>
-                </Thead>
-                <Tbody>
-                  {users.map((user) => {
-                    const enrolled = user.totp || user.email2fa;
-                    return (
-                      <Tr key={user.id}>
-                        <Td>
-                          <Flex direction="column" alignItems="start">
-                            <Typography fontWeight="bold">{user.name}</Typography>
-                            <Typography variant="pi" textColor="neutral600">
-                              {user.email}
+            <Box background="neutral0" hasRadius shadow="filterShadow" padding={6}>
+              <Flex direction="column" alignItems="stretch" gap={4}>
+                <Typography variant="delta" tag="h2">
+                  Admin users
+                </Typography>
+                <Table colCount={6} rowCount={users.length + 1}>
+                  <Thead>
+                    <Tr>
+                      {['User', 'Roles', 'Methods', 'Recovery codes', 'Last verified', 'Action'].map((label) => (
+                        <Th key={label}>
+                          <Typography variant="sigma">{label}</Typography>
+                        </Th>
+                      ))}
+                    </Tr>
+                  </Thead>
+                  <Tbody>
+                    {users.map((user) => {
+                      const enrolled = user.totp || user.email2fa;
+                      return (
+                        <Tr key={user.id}>
+                          <Td>
+                            <Flex direction="column" alignItems="start">
+                              <Typography fontWeight="bold">{user.name}</Typography>
+                              <Typography variant="pi" textColor="neutral600">
+                                {user.email}
+                              </Typography>
+                            </Flex>
+                          </Td>
+                          <Td>
+                            <Typography>{user.roles.map((role) => role.name).join(', ')}</Typography>
+                          </Td>
+                          <Td>
+                            <Flex gap={1} wrap="wrap">
+                              {user.totp && <Badge active>App</Badge>}
+                              {user.email2fa && <Badge active>Email</Badge>}
+                              {!enrolled && <Badge>{user.required ? 'Setup required' : 'Not set up'}</Badge>}
+                              {user.locked && <Badge>Locked</Badge>}
+                            </Flex>
+                          </Td>
+                          <Td>
+                            <Typography>{enrolled ? user.recoveryCodesLeft : '–'}</Typography>
+                          </Td>
+                          <Td>
+                            <Typography>
+                              {user.lastVerifiedAt ? new Date(user.lastVerifiedAt).toLocaleString() : '–'}
                             </Typography>
-                          </Flex>
-                        </Td>
-                        <Td>
-                          <Typography>{user.roles.map((role) => role.name).join(', ')}</Typography>
-                        </Td>
-                        <Td>
-                          <Flex gap={1} wrap="wrap">
-                            {user.totp && <Badge active>App</Badge>}
-                            {user.email2fa && <Badge active>Email</Badge>}
-                            {!enrolled && <Badge>{user.required ? 'Setup required' : 'Not set up'}</Badge>}
-                            {user.locked && <Badge>Locked</Badge>}
-                          </Flex>
-                        </Td>
-                        <Td>
-                          <Typography>{enrolled ? user.recoveryCodesLeft : '–'}</Typography>
-                        </Td>
-                        <Td>
-                          <Typography>
-                            {user.lastVerifiedAt ? new Date(user.lastVerifiedAt).toLocaleString() : '–'}
-                          </Typography>
-                        </Td>
-                        <Td>
-                          {user.isSelf && (
-                            <Button
-                              variant="tertiary"
-                              size="S"
-                              onClick={() => location.assign(`${location.pathname.split('/settings/')[0]}/mfa/account`)}
-                            >
-                              Manage
-                            </Button>
-                          )}
-                          {!user.isSelf && canReset && (enrolled || user.locked) && (
-                            <Button variant="danger-light" size="S" onClick={() => setResetTarget(user)}>
-                              Reset
-                            </Button>
-                          )}
-                        </Td>
-                      </Tr>
-                    );
-                  })}
-                </Tbody>
-              </Table>
-            </Flex>
-          </Box>
+                          </Td>
+                          <Td>
+                            {user.isSelf && (
+                              <Button variant="tertiary" size="S" onClick={() => location.assign(accountUrl())}>
+                                Manage
+                              </Button>
+                            )}
+                            {!user.isSelf && canReset && (enrolled || user.locked) && (
+                              <Button variant="danger-light" size="S" onClick={() => setResetTarget(user)}>
+                                Reset
+                              </Button>
+                            )}
+                          </Td>
+                        </Tr>
+                      );
+                    })}
+                  </Tbody>
+                </Table>
+              </Flex>
+            </Box>
           )}
         </Flex>
-      </ContentLayout>
+      </Layouts.Content>
 
-      <Dialog onClose={() => setResetTarget(null)} title="Reset two-step verification" isOpen={Boolean(resetTarget)}>
-        <DialogBody>
-          <Typography>
-            Remove every method and recovery code for {resetTarget?.email}? They are signed out of verified sessions
-            and must set up again if your policy requires it.
-          </Typography>
-        </DialogBody>
-        <DialogFooter
-          startAction={
-            <Button variant="tertiary" onClick={() => setResetTarget(null)}>
-              Cancel
-            </Button>
-          }
-          endAction={
-            <Button variant="danger" onClick={reset}>
-              Reset
-            </Button>
-          }
-        />
-      </Dialog>
+      <Dialog.Root open={Boolean(resetTarget)} onOpenChange={(open: boolean) => !open && setResetTarget(null)}>
+        <Dialog.Content>
+          <Dialog.Header>Reset two-step verification</Dialog.Header>
+          <Dialog.Body>
+            <Typography textAlign="center">
+              Remove every method and recovery code for {resetTarget?.email}? They are signed out of verified sessions
+              and must set up again if your policy requires it.
+            </Typography>
+          </Dialog.Body>
+          <Dialog.Footer>
+            <Dialog.Cancel>
+              <Button variant="tertiary" fullWidth>
+                Cancel
+              </Button>
+            </Dialog.Cancel>
+            <Dialog.Action>
+              <Button variant="danger" fullWidth onClick={reset}>
+                Reset
+              </Button>
+            </Dialog.Action>
+          </Dialog.Footer>
+        </Dialog.Content>
+      </Dialog.Root>
     </Main>
   );
 }

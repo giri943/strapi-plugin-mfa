@@ -42,8 +42,8 @@ function harness(settingsPatch: Partial<Settings> = {}, shared?: Stores) {
   const strapi = {
     config: {
       get: (key: string, fallback?: unknown) => {
-        if (key === 'plugin.mfa') return CONFIG;
-        const value = (CONFIG as Record<string, unknown>)[key.replace('plugin.mfa.', '')];
+        if (key === 'plugin::mfa') return CONFIG;
+        const value = (CONFIG as Record<string, unknown>)[key.replace('plugin::mfa.', '')];
         return value ?? fallback;
       },
     },
@@ -80,6 +80,8 @@ function harness(settingsPatch: Partial<Settings> = {}, shared?: Stores) {
       for (const [token, row] of sessions) if (row.userId === userId && token !== exceptToken) sessions.delete(token);
     },
   };
+  // One sign-in per token string, as with Strapi 5.0–5.23 tokens.
+  services.auth = { decode: (token: string) => ({ userId: USER.id, key: token, sessionId: null, expiresAt: null }) };
   services.settings = { get: async () => settings };
   services.crypto = { box: () => createSecretBox(KEY) };
   services.mailer = {

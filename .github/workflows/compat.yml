@@ -1,0 +1,77 @@
+name: Strapi compatibility
+
+# Installs the plugin into real Strapi 5 apps and runs the API and browser tests.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Every Monday, so a new Strapi release that breaks the plugin shows up within a week.
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      strapi:
+        description: 'Extra Strapi version to test (for example 5.30.0)'
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  versions:
+    name: Pick versions
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - id: pick
+        env:
+          EXTRA: ${{ github.event.inputs.strapi }}
+        run: |
+          # Oldest release, last and first of each admin sign-in model, and the newest.
+          versions='"5.0.0","5.23.6","5.24.2","latest"'
+          if [ -n "$EXTRA" ]; then
+            echo "$EXTRA" | grep -Eq '^5\.[0-9]+\.[0-9]+$' || { echo "Not a Strapi 5 version: $EXTRA"; exit 1; }
+            versions="$versions,\"$EXTRA\""
+          fi
+          echo "matrix={\"strapi\":[$versions],\"lang\":[\"js\",\"ts\"]}" >> "$GITHUB_OUTPUT"
+
+  app:
+    name: Strapi ${{ matrix.strapi }} ${{ matrix.lang }}
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.versions.outputs.matrix) }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Strapi 5.0 to 5.23 support Node 18 to 22; later releases need Node 20 or newer.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ (matrix.strapi == '5.0.0' || matrix.strapi == '5.23.6') && '20' || '22' }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Create the app
+        run: npm run compat -- create --strapi ${{ matrix.strapi }} --lang ${{ matrix.lang }} --dir .compat-app
+
+      - name: Build, start and test
+        run: npm run compat -- test --lang ${{ matrix.lang }} --dir .compat-app --ui
+
+      - name: Keep logs and screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: strapi-${{ matrix.strapi }}-${{ matrix.lang }}
+          path: |
+            .compat-app/server.log
+            .compat-app/screenshots/
+          if-no-files-found: ignore

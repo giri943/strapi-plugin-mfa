@@ -21,7 +21,7 @@ export function adminBasePath(strapi: Strapi): string {
 
 const escapeAttr = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
-function page(base: string, view: 'auth' | 'account', issuer: string, version: string) {
+function page(base: string, view: 'auth' | 'account', issuer: string, version: string, cookie: string) {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -31,7 +31,7 @@ function page(base: string, view: 'auth' | 'account', issuer: string, version: s
 <title>Two-step verification</title>
 <link rel="stylesheet" href="${base}/mfa/assets/mfa.css?v=${version}">
 </head>
-<body data-admin-path="${escapeAttr(base)}" data-view="${view}" data-issuer="${escapeAttr(issuer)}">
+<body data-admin-path="${escapeAttr(base)}" data-view="${view}" data-issuer="${escapeAttr(issuer)}" data-token-cookie="${escapeAttr(cookie)}">
 <main class="card" id="app" aria-live="polite"><p class="muted">Loading…</p></main>
 <script src="${base}/mfa/assets/mfa.js?v=${version}"></script>
 </body>
@@ -41,14 +41,20 @@ function page(base: string, view: 'auth' | 'account', issuer: string, version: s
 export default (strapi: Strapi, version: string) => {
   const base = adminBasePath(strapi);
   const routes = new Map<string, { type: string; body: () => string; cache: boolean }>([
-    [`${base}/mfa`, { type: 'html', body: () => page(base, 'auth', issuer(), version), cache: false }],
-    [`${base}/mfa/account`, { type: 'html', body: () => page(base, 'account', issuer(), version), cache: false }],
+    [`${base}/mfa`, { type: 'html', body: () => page(base, 'auth', issuer(), version, tokenCookie()), cache: false }],
+    [`${base}/mfa/account`, { type: 'html', body: () => page(base, 'account', issuer(), version, tokenCookie()), cache: false }],
     [`${base}/mfa/assets/mfa.js`, { type: 'application/javascript', body: () => js, cache: true }],
     [`${base}/mfa/assets/mfa.css`, { type: 'text/css', body: () => css, cache: true }],
   ]);
 
+  // Newer Strapi 5 releases keep non-remembered admin tokens in this configurable cookie.
+  function tokenCookie(): string {
+    const name = String(strapi.config.get('admin.auth.cookie.name') || '').trim();
+    return /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(name) ? name : 'jwtToken';
+  }
+
   function issuer(): string {
-    return strapi.config.get('plugin.mfa.issuer', 'Strapi');
+    return strapi.config.get('plugin::mfa.issuer', 'Strapi');
   }
 
   return async function mfaPages(ctx: KoaContext, next: Next) {

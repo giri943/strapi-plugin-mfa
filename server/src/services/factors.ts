@@ -38,7 +38,7 @@ export default ({ strapi }: { strapi: Strapi }) => {
   const sessions = () => plugin().service('sessions');
   const state = () => plugin().service('state');
   const settings = () => plugin().service('settings');
-  const config = (): PluginConfig => strapi.config.get('plugin.mfa');
+  const config = (): PluginConfig => strapi.config.get('plugin::mfa');
 
   // Runs one operation per user at a time in this process; save() covers other processes.
   const locks = new Map<number, Promise<unknown>>();
