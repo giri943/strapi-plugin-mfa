@@ -1,0 +1,119 @@
+{
+  "name": "strapi-plugin-mfa",
+  "version": "1.0.0-beta.0",
+  "description": "Multi-factor authentication for the Strapi admin panel: authenticator apps (TOTP), recovery codes and optional email codes, with per-role enforcement.",
+  "license": "MIT",
+  "author": "Girish Soman (https://github.com/giri943)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/giri943/strapi-plugin-mfa.git"
+  },
+  "homepage": "https://github.com/giri943/strapi-plugin-mfa#readme",
+  "bugs": {
+    "url": "https://github.com/giri943/strapi-plugin-mfa/issues"
+  },
+  "funding": {
+    "type": "github",
+    "url": "https://github.com/sponsors/giri943"
+  },
+  "keywords": [
+    "strapi",
+    "strapi-plugin",
+    "strapi4",
+    "strapi-v4",
+    "mfa",
+    "2fa",
+    "two-factor",
+    "two-factor-authentication",
+    "multi-factor-authentication",
+    "totp",
+    "authenticator",
+    "google-authenticator",
+    "recovery-codes",
+    "otp",
+    "admin-panel",
+    "security"
+  ],
+  "type": "commonjs",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "exports": {
+    "./package.json": "./package.json",
+    "./strapi-admin": {
+      "source": "./admin/src/index.ts",
+      "import": "./dist/admin/index.mjs",
+      "require": "./dist/admin/index.js",
+      "default": "./dist/admin/index.js"
+    },
+    "./strapi-server": {
+      "source": "./server/src/index.ts",
+      "import": "./dist/server/index.mjs",
+      "require": "./dist/server/index.js",
+      "default": "./dist/server/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "docs",
+    "strapi-admin.js",
+    "strapi-server.js",
+    "CHANGELOG.md",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "strapi plugin:build --force",
+    "prepublishOnly": "npm run check",
+    "watch": "strapi plugin:watch",
+    "watch:link": "strapi plugin:watch:link",
+    "verify": "strapi plugin:verify",
+    "pack:local": "node scripts/pack-local.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:ts:front": "tsc -p admin/tsconfig.json --noEmit",
+    "test:ts:back": "tsc -p server/tsconfig.json --noEmit",
+    "test:ts:tests": "tsc -p server/tsconfig.test.json --noEmit",
+    "check": "npm run test:ts:back && npm run test:ts:front && npm run test:ts:tests && npm run test && npm run build"
+  },
+  "dependencies": {
+    "jsonwebtoken": "^9.0.3",
+    "qrcode-generator": "^2.0.4"
+  },
+  "peerDependencies": {
+    "@strapi/design-system": "^1.6.0",
+    "@strapi/helper-plugin": "^4.15.0",
+    "@strapi/icons": "^1.6.0",
+    "@strapi/strapi": "^4.15.0",
+    "react": "^17.0.0 || ^18.0.0",
+    "react-dom": "^17.0.0 || ^18.0.0",
+    "react-router-dom": "^5.2.0",
+    "styled-components": "^5.2.1"
+  },
+  "strapi": {
+    "kind": "plugin",
+    "name": "mfa",
+    "displayName": "Multi-factor authentication",
+    "description": "Authenticator app (TOTP), recovery codes and optional email codes for admin sign-in."
+  },
+  "devDependencies": {
+    "@strapi/design-system": "^1.19.0",
+    "@strapi/helper-plugin": "^4.26.2",
+    "@strapi/icons": "^1.19.0",
+    "@strapi/strapi": "^4.26.2",
+    "@strapi/typescript-utils": "^4.26.2",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^20.19.43",
+    "@types/react": "^18.3.32",
+    "@types/react-dom": "^18.3.7",
+    "@types/react-router-dom": "^5.3.3",
+    "@types/styled-components": "^5.1.32",
+    "prettier": "^3.10.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^5.3.4",
+    "styled-components": "^5.3.3",
+    "typescript": "~5.6.0",
+    "vitest": "^3.2.7"
+  }
+}
