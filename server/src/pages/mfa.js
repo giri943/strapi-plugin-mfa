@@ -30,14 +30,20 @@
     location.replace(BASE + '/auth/login');
   }
 
+  // Only same-origin admin paths; the URL parser settles tricks like tabs or backslashes.
   function nextUrl() {
-    const raw = new URLSearchParams(location.search).get('next') || '';
-    const safe =
-      raw.startsWith(BASE + '/') &&
-      !raw.startsWith('//') &&
-      !raw.includes('\\') &&
-      raw.replace(/\/+$/, '') !== BASE + '/mfa';
-    return safe ? raw : BASE + '/';
+    const fallback = BASE + '/';
+    const raw = new URLSearchParams(location.search).get('next');
+    if (!raw) return fallback;
+    let url;
+    try {
+      url = new URL(raw, location.origin);
+    } catch (error) {
+      return fallback;
+    }
+    const inAdmin = url.origin === location.origin && url.pathname.startsWith(BASE + '/');
+    const isMfa = url.pathname.replace(/\/+$/, '') === BASE + '/mfa';
+    return inAdmin && !isMfa ? url.pathname + url.search + url.hash : fallback;
   }
 
   async function api(method, path, body) {
@@ -216,7 +222,11 @@
         }))
       : null;
 
-    if (current === 'email') return emailChallenge(status, switches);
+    if (current === 'email') {
+      return emailScreen('verify', 'Two-step verification', function (code) {
+        return verify('email', code);
+      }, switches, footer());
+    }
 
     const isRecovery = current === 'recovery';
     render(
@@ -238,22 +248,16 @@
     );
   }
 
-  function emailChallenge(status, switches) {
+  function emailScreen(purpose, title, onSubmit, switches, bottom) {
     const note = h('p', { class: 'lead' }, 'We will email you a 6-digit code.');
     const error = errorLine();
-    const form = codeForm({
-      kind: 'email',
-      label: 'Email code',
-      onSubmit: function (code) {
-        return verify('email', code);
-      },
-    });
+    const form = codeForm({ kind: 'email', label: 'Email code', onSubmit: onSubmit });
     form.hidden = true;
 
     async function send() {
       error.textContent = '';
       try {
-        const sent = await api('POST', '/mfa/email/send', { purpose: 'verify' });
+        const sent = await api('POST', '/mfa/email/send', { purpose: purpose });
         note.textContent = 'We sent a code to ' + sent.sentTo + '. It expires at ' + time(sent.expiresAt) + '.';
         form.hidden = false;
         sendButton.textContent = 'Send a new code';
@@ -265,7 +269,49 @@
     }
 
     const sendButton = h('button', { type: 'button', class: 'primary', onclick: send }, 'Send code');
-    render(header('Two-step verification'), note, error, form, actions(sendButton), switches, footer());
+    render(header(title), note, error, form, actions(sendButton), switches, bottom);
+  }
+
+  function needsStepUp(failure) {
+    return Boolean(failure && failure.details && failure.details.code === 'MFA_STEP_UP');
+  }
+
+  // Changing factors needs a fresh code, so a stolen session cannot swap them.
+  function stepUp(methods, retry, cancel, method) {
+    const current = method || methods[0];
+    const others = methods.filter(function (m) {
+      return m !== current;
+    });
+    const switches = others.length
+      ? h('div', { class: 'alternatives' }, others.map(function (m) {
+          return link(SWITCH_LABEL[m], function () {
+            stepUp(methods, retry, cancel, m);
+          });
+        }))
+      : null;
+    const submit = async function (code) {
+      await api('POST', '/mfa/step-up', { method: current, code: code });
+      retry();
+    };
+
+    if (current === 'email') return emailScreen('confirm', 'Confirm it is you', submit, switches, actions(link('Cancel', cancel)));
+    const isRecovery = current === 'recovery';
+    render(
+      header(
+        'Confirm it is you',
+        isRecovery
+          ? 'Enter one of your recovery codes to continue. Each code works once.'
+          : 'Enter the 6-digit code from your authenticator app to continue.'
+      ),
+      codeForm({
+        kind: current,
+        label: isRecovery ? 'Recovery code' : 'Authentication code',
+        submitLabel: 'Confirm',
+        onSubmit: submit,
+      }),
+      switches,
+      actions(link('Cancel', cancel))
+    );
   }
 
   async function verify(method, code) {
@@ -314,6 +360,9 @@
     try {
       started = await api('POST', '/mfa/enroll/totp/start');
     } catch (failure) {
+      if (back && needsStepUp(failure)) {
+        return stepUp(failure.details.methods, function () { enrollTotp(after, back); }, back);
+      }
       return render(header('Something went wrong'), h('p', { class: 'error' }, messageFor(failure)), footer());
     }
     const qr = h('div', { class: 'qr', role: 'img', 'aria-label': 'QR code for your authenticator app' });
@@ -342,6 +391,9 @@
     try {
       sent = await api('POST', '/mfa/email/send', { purpose: 'enroll' });
     } catch (failure) {
+      if (back && needsStepUp(failure)) {
+        return stepUp(failure.details.methods, function () { enrollEmail(after, back); }, back);
+      }
       return render(header('Something went wrong'), h('p', { class: 'error' }, messageFor(failure)), back ? actions(link('Back', back)) : footer());
     }
     render(
@@ -419,7 +471,11 @@
       try {
         await action();
       } catch (failure) {
-        error.textContent = messageFor(failure);
+        if (needsStepUp(failure)) {
+          return stepUp(failure.details.methods, function () { run(action); }, reload);
+        }
+        if (error.isConnected) error.textContent = messageFor(failure);
+        else render(header('Something went wrong'), h('p', { class: 'error' }, messageFor(failure)), actions(link('Back', reload)));
       }
     }
 

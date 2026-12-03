@@ -1,8 +1,8 @@
 import { ACTIONS } from '../constants';
 
 const authenticated = { policies: ['admin::isAuthenticatedAdmin'] };
-const can = (action: string) => ({
-  policies: ['admin::isAuthenticatedAdmin', { name: 'admin::hasPermissions', config: { actions: [action] } }],
+const can = (...actions: string[]) => ({
+  policies: ['admin::isAuthenticatedAdmin', { name: 'admin::hasPermissions', config: { actions } }],
 });
 
 export default {
@@ -11,6 +11,7 @@ export default {
     routes: [
       { method: 'GET', path: '/status', handler: 'mfa.status', config: authenticated },
       { method: 'POST', path: '/verify', handler: 'mfa.verify', config: authenticated },
+      { method: 'POST', path: '/step-up', handler: 'mfa.stepUp', config: authenticated },
       { method: 'POST', path: '/email/send', handler: 'mfa.sendEmail', config: authenticated },
       { method: 'POST', path: '/enroll/totp/start', handler: 'mfa.startTotp', config: authenticated },
       { method: 'POST', path: '/enroll/totp/confirm', handler: 'mfa.confirmTotp', config: authenticated },
@@ -19,8 +20,8 @@ export default {
       { method: 'DELETE', path: '/factors/:factor', handler: 'mfa.removeFactor', config: authenticated },
       { method: 'GET', path: '/settings', handler: 'admin.getSettings', config: can(ACTIONS.settingsRead) },
       { method: 'PUT', path: '/settings', handler: 'admin.updateSettings', config: can(ACTIONS.settingsUpdate) },
-      { method: 'GET', path: '/users', handler: 'admin.listUsers', config: can(ACTIONS.settingsRead) },
-      { method: 'POST', path: '/users/:id/reset', handler: 'admin.resetUser', config: can(ACTIONS.usersReset) },
+      { method: 'GET', path: '/users', handler: 'admin.listUsers', config: can(ACTIONS.settingsRead, 'admin::users.read') },
+      { method: 'POST', path: '/users/:id/reset', handler: 'admin.resetUser', config: can(ACTIONS.usersReset, 'admin::users.read') },
     ],
   },
 };

@@ -21,6 +21,10 @@ export default async ({ strapi }: { strapi: Strapi }) => {
   const plugin = strapi.plugin(PLUGIN_ID);
   const keySource = plugin.service('crypto').keySource();
   if (!keySource) throw new Error('[mfa] No encryption key: set MFA_ENCRYPTION_KEY or ADMIN_JWT_SECRET');
+  // One leaked secret must not both forge tokens and decrypt MFA secrets in production.
+  if (keySource === 'adminJwtSecret' && process.env.NODE_ENV === 'production') {
+    throw new Error('[mfa] Set plugin config encryptionKey (MFA_ENCRYPTION_KEY) in production. See the README.');
+  }
   if (keySource === 'adminJwtSecret') {
     strapi.log.warn(
       '[mfa] Encrypting authenticator secrets with ADMIN_JWT_SECRET. Set plugin config encryptionKey (MFA_ENCRYPTION_KEY) so rotating the JWT secret does not break existing setups.'
@@ -30,6 +34,18 @@ export default async ({ strapi }: { strapi: Strapi }) => {
   // Bootstrap runs after Strapi's own middlewares, so security and CORS headers still apply.
   strapi.server.use(pages(strapi, version));
   strapi.server.use(guard(strapi));
+
+  // Deleted admins leave no MFA rows behind for a future user with a reused id.
+  strapi.db.lifecycles.subscribe({
+    models: ['admin::user'],
+    async afterDelete(event: { result?: { id?: number } }) {
+      const userId = event.result?.id;
+      if (!userId) return;
+      await plugin.service('records').remove(userId);
+      await plugin.service('sessions').removeForUser(userId);
+      plugin.service('state').clear();
+    },
+  });
 
   const purge = () =>
     plugin

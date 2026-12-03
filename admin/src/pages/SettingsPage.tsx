@@ -76,15 +76,22 @@ export default function SettingsPage() {
 
   const [meta, setMeta] = useState<SettingsResponse | null>(null);
   const [form, setForm] = useState<Settings | null>(null);
-  const [users, setUsers] = useState<UserRow[]>([]);
+  const [users, setUsers] = useState<UserRow[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [resetTarget, setResetTarget] = useState<UserRow | null>(null);
 
   const load = useCallback(async () => {
-    const [{ data: settings }, { data: list }] = await Promise.all([get('/mfa/settings'), get('/mfa/users')]);
+    // The user list also needs admin::users.read; without it the page shows the policy only.
+    const [{ data: settings }, list] = await Promise.all([
+      get('/mfa/settings'),
+      get('/mfa/users').then(
+        ({ data }: { data: { data: UserRow[] } }) => data.data,
+        () => null
+      ),
+    ]);
     setMeta(settings.data);
     setForm(settings.data.settings);
-    setUsers(list.data);
+    setUsers(list);
   }, [get]);
 
   useEffect(() => {
@@ -190,7 +197,7 @@ export default function SettingsPage() {
                 <GridItem col={6} s={12}>
                   <ToggleInput
                     label="Allow email codes"
-                    hint="Admins can get codes by email as well as from an app. Email is weaker than an app."
+                    hint="Email is weaker than an app. Turning it off stops new email setups; admins who only use email keep it."
                     onLabel="On"
                     offLabel="Off"
                     checked={form.allowEmail}
@@ -213,6 +220,7 @@ export default function SettingsPage() {
             </Flex>
           </Box>
 
+          {users && (
           <Box background="neutral0" hasRadius shadow="filterShadow" padding={6}>
             <Flex direction="column" alignItems="stretch" gap={4}>
               <Typography variant="delta" as="h2">
@@ -296,6 +304,7 @@ export default function SettingsPage() {
               </Table>
             </Flex>
           </Box>
+          )}
         </Flex>
       </ContentLayout>
 

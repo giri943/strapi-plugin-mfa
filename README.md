@@ -1,42 +1,57 @@
-# Two-step verification (MFA) for Strapi 4
+<img src="https://raw.githubusercontent.com/giri943/strapi-plugin-mfa/main/docs/logo.png" alt="" width="80" height="80" align="right">
 
-Ask Strapi admins for a second step after their password: a code from an authenticator app, a single-use recovery code or, if you allow it, a code sent by email. Super admins choose who must use it: everyone, selected roles, or nobody (each admin decides).
+# Two-factor authentication (2FA) for Strapi 4
 
-Free and MIT licensed. No Strapi Enterprise licence needed.
+[![npm](https://img.shields.io/npm/v/strapi-plugin-mfa)](https://www.npmjs.com/package/strapi-plugin-mfa)
+[![CI](https://github.com/giri943/strapi-plugin-mfa/actions/workflows/ci.yml/badge.svg)](https://github.com/giri943/strapi-plugin-mfa/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Sponsor](https://img.shields.io/github/sponsors/giri943?label=Sponsor&logo=GitHub)](https://github.com/sponsors/giri943)
 
-| Version | Strapi |
-| ------- | ------ |
-| `1.x`   | Strapi 4 (4.15 or later; tested on 4.26) |
-| `2.x`   | Strapi 5 (planned) |
+Add a second step to your Strapi admin login. After their password, admins type a 6-digit code from an authenticator app on their phone, so a leaked or guessed password is no longer enough to get in.
+
+Free and open source. No Strapi Enterprise licence needed.
+
+<p align="center">
+  <a href="https://github.com/giri943/strapi-plugin-mfa/blob/main/assets/video/mfa-demo.mp4">
+    <img src="https://raw.githubusercontent.com/giri943/strapi-plugin-mfa/main/assets/video/mfa-demo.webp" alt="Demo: an admin sets up an authenticator app, saves recovery codes and signs in with a code" width="800">
+  </a>
+</p>
 
 ## What you get
 
-- **Authenticator apps (TOTP).** Google Authenticator, Microsoft Authenticator, 1Password, Authy, Bitwarden and any other RFC 6238 app. Setup uses a QR code or a typed key.
-- **Recovery codes.** Ten single-use codes shown once at setup, stored only as hashes. Admins can replace them at any time.
-- **Email codes (optional).** Super admins can let admins receive six-digit codes by email, as their only method or as a backup.
-- **Policy.** Make MFA optional, required for everyone, or required for selected roles. Optionally ask again after a set number of days.
-- **Admin overview.** See who has set up which method, who is locked out, and reset a user who lost their phone.
-- **Server-side enforcement.** Until the second step is done, the admin token can only reach the sign-in endpoints. Hiding the UI is not what protects you; the API refuses the calls.
+- **Authenticator apps (TOTP).** Google Authenticator, Microsoft Authenticator, 1Password, Authy, Bitwarden or any other app. Setup is one QR code.
+- **Recovery codes.** Ten single-use codes for the day someone loses their phone.
+- **Email codes, if you want them.** Optional, off by default.
+- **You decide who needs it.** Everyone, only certain roles, or let each admin choose.
+- **An overview for super admins.** See who has set it up and who is locked out, and reset anyone in one click.
+- **Enforced on the server.** Until the code is entered, the admin API refuses every request. It is not just a screen in front of the dashboard.
+- **Safe defaults.** Lockout after 5 wrong codes, codes can't be reused (even by parallel requests), secrets are encrypted in the database, and changing your methods asks for a fresh code first.
+
+Works with Strapi 4.15 or later, in JavaScript and TypeScript projects, on Node 18 or later. Strapi 5 support is planned for version 2.
 
 ## Install
 
+**1. Add the package**
+
 ```bash
 npm install strapi-plugin-mfa
-# or
-yarn add strapi-plugin-mfa
 ```
 
-Add an encryption key for the authenticator secrets to your `.env`. Use at least 32 random characters, and keep it as safe as your other secrets:
+**2. Add an encryption key to `.env`**
+
+The key protects the authenticator secrets stored in your database, and Strapi will not start in production without it. Generate one and keep it with your other secrets:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ```
 
 ```dotenv
-MFA_ENCRYPTION_KEY=paste-the-generated-value-here
+MFA_ENCRYPTION_KEY=paste-the-value-here
 ```
 
-Enable the plugin in `config/plugins.js`:
+**3. Turn the plugin on**
+
+`config/plugins.js`
 
 ```js
 module.exports = ({ env }) => ({
@@ -44,94 +59,108 @@ module.exports = ({ env }) => ({
     enabled: true,
     config: {
       encryptionKey: env('MFA_ENCRYPTION_KEY'),
-      issuer: 'Acme CMS', // the name shown in authenticator apps
+      issuer: 'Acme CMS', // the name people see in their authenticator app
     },
   },
 });
 ```
 
-Rebuild the admin panel and restart:
+`config/plugins.ts` (TypeScript projects)
+
+```ts
+export default ({ env }) => ({
+  mfa: {
+    enabled: true,
+    config: {
+      encryptionKey: env('MFA_ENCRYPTION_KEY'),
+      issuer: 'Acme CMS',
+    },
+  },
+});
+```
+
+**4. Rebuild and restart**
 
 ```bash
 npm run build
 npm run develop
 ```
 
-Nothing changes for your admins until someone sets up MFA or you require it. Each admin can set it up under **Settings → Two-step verification → My account**.
+Nothing changes for anyone yet. That is on purpose: you choose when to switch it on.
 
-## How sign-in works
+## Switch it on for your team
 
-1. The admin signs in with email and password as usual.
-2. Strapi issues its normal token, but the plugin marks it as waiting for a second step. Every admin API call with that token gets `403 MFA_REQUIRED`, except the few calls the sign-in pages need.
-3. The admin is sent to `/admin/mfa`, enters a code, and goes back to where they were.
-4. If MFA is required and the admin has not set it up yet, the same page walks them through setup first.
+Go to **Settings → Two-step verification → Policy and users**, set **Who must use two-step verification** to **Everyone** (or pick roles), and save.
 
-Renewing the token keeps the verified state. Signing out, or an admin resetting the user, ends it.
+The next time each admin signs in, they are walked through setup:
+
+1. Scan the QR code with an authenticator app.
+2. Type the 6-digit code the app shows.
+3. Save the ten recovery codes somewhere safe, like a password manager.
+
+From then on, every sign-in is the password plus a code from the app.
+
+Admins can replace their phone, turn on email codes (if allowed) or get new recovery codes under **Settings → Two-step verification → My account**. If they signed in more than 15 minutes ago, they are asked for a code first, so someone who borrows an open laptop cannot swap the authenticator.
+
+## If someone gets locked out
+
+| Situation | What to do |
+| --- | --- |
+| Lost or new phone | Sign in with a recovery code, then set up the new phone under **My account**. |
+| No recovery codes either | Ask a super admin to press **Reset** next to their name in **Policy and users**. |
+| Too many wrong codes | Wait 15 minutes, or ask for a reset. |
+| Every super admin is locked out | Set `enabled: false` inside the plugin's `config`, restart, sign in, reset who needs it, then set it back to `true`. |
 
 ## Settings
 
-**Settings → Two-step verification → Policy and users** (super admins, or roles you grant the plugin permissions to):
-
-| Setting | Meaning |
+| Option in the admin | What it does |
 | --- | --- |
-| Who must use two-step verification | **Optional**: admins choose. **Everyone**. **Selected roles**: only admins with one of the chosen roles. |
-| Allow email codes | Lets admins get codes by email. Email is weaker than an app, because anyone who controls the mailbox can sign in with the password. |
-| Ask again after (days) | `0` asks once per sign-in session. Any other number asks again when that many days have passed since the last code, even if the session is still open. |
+| Who must use two-step verification | **Optional** (each admin decides), **Everyone**, or **Selected roles**. |
+| Allow email codes | Lets admins get codes by email instead of, or as well as, an app. Email is the weaker choice, so it is off by default. Turning it off later stops new email setups; admins who only have email keep it. |
+| Ask again after (days) | `0` asks once per login. Any other number asks again after that many days, even in an open session. |
 
-The users table shows each admin's methods, recovery codes left, lockouts and last verification. **Reset** removes all of a user's methods and ends their verified sessions; they set up again at next sign-in if your policy requires it.
+Options in `config/plugins`, all optional except the key:
 
-Three permissions appear in the plugin's section under **Settings → Roles → Plugins**: read settings, change settings, reset a user.
-
-## Configuration
-
-All keys are optional except where noted.
-
-| Key | Default | Meaning |
+| Key | Default | What it does |
 | --- | --- | --- |
-| `encryptionKey` | `''` | Key for encrypting authenticator secrets (32+ characters). Strongly recommended. Without it the plugin falls back to `ADMIN_JWT_SECRET` and logs a warning; rotating that secret would then break every authenticator setup (recovery codes still work). |
-| `issuer` | `'Strapi'` | Name shown in authenticator apps and emails. |
-| `maxAttempts` | `5` | Wrong codes allowed before a lockout. |
-| `lockMinutes` | `15` | Lockout length. |
-| `emailCodeTtlMinutes` | `10` | How long an email code stays valid. |
-| `emailResendSeconds` | `60` | Minimum gap between two email codes. |
-| `cacheSeconds` | `15` | How long verification state and settings are cached in memory. With several Strapi instances, changes reach the others within this time. |
-| `enabled` | `true` | Emergency switch, see below. |
-
-## Lost phone or locked out
-
-- **Use a recovery code.** On the sign-in page choose *Use a recovery code*.
-- **Ask another admin.** A super admin (or anyone with the reset permission) can reset you from the users table.
-- **Locked out after wrong codes.** Wait for the lockout to end (15 minutes by default), or ask for a reset.
-- **Every super admin is locked out.** Set `config.enabled: false` for the plugin, restart, sign in, reset the users who need it, then set it back to `true`. While disabled, nobody is asked for a code.
+| `encryptionKey` | none | Encrypts authenticator secrets. Use 32+ random characters. Required when `NODE_ENV=production`; in development the plugin falls back to `ADMIN_JWT_SECRET` and warns you. |
+| `issuer` | `Strapi` | Name shown in authenticator apps, emails and the sign-in page. |
+| `maxAttempts` | `5` | Wrong codes before a lockout. |
+| `lockMinutes` | `15` | How long a lockout lasts. |
+| `emailCodeTtlMinutes` | `10` | How long an email code works. |
+| `emailResendSeconds` | `60` | Wait between two email codes. |
+| `enabled` | `true` | Emergency switch. `false` stops asking for codes. |
 
 ## Email codes
 
-Email codes use Strapi's email plugin, so configure a provider first (for example `@strapi/provider-email-nodemailer`). If sending fails, the admin sees an error and the failure is logged; nothing fails silently.
+Email codes go out through Strapi's own email plugin, so they work with whatever provider you already use: SMTP (Gmail, Office 365), Amazon SES, SendGrid, Mailgun and others. Make sure the provider has a default sender (`defaultFrom`). If an email cannot be sent, the admin sees a clear message and the reason is written to the server log.
 
 ## Good to know
 
-- **The admin panel must be served by Strapi**, on the same origin as the API (the default). Setups where the admin is hosted separately are not supported yet.
-- **Strapi Enterprise SSO sign-ins** are treated like password sign-ins: the second step applies if the user has MFA set up or your policy requires it. This has not been tested against a live SSO provider yet.
-- **Admin tokens get a unique ID.** Strapi 4 signs admin tokens with only the user id and a timestamp in seconds, so two sign-ins in the same second would otherwise share a token. The plugin adds a random `jti` to each new token.
-- **Database tables:** `mfa_users` and `mfa_sessions`. They are hidden from the Content Manager and Content-Type Builder.
-- **Uninstalling** removes the checks immediately. The two tables stay until you drop them.
+- The admin panel must be served by Strapi on the same domain as the API, which is the default setup.
+- Strapi 4 gives two logins in the same second the same token. The plugin adds a random ID to every admin token so that can never let a new login reuse a verified one.
+- Two tables are added: `mfa_users` and `mfa_sessions`. They are hidden from the Content Manager.
+- Seeing the users list or resetting someone also needs Strapi's own **Users → Read** permission, and only a super admin can reset a super admin.
+- Running several Strapi servers? Changes such as a reset reach the other servers within 15 seconds.
 
-See [docs/security.md](docs/security.md) for the threat model and how secrets are stored.
+How it protects you, and its OWASP Top 10 review, are in [docs/security.md](docs/security.md).
 
-## Issues and feedback
+## Support this project
 
-Report bugs and ideas at [github.com/giri943/strapi-plugin-mfa/issues](https://github.com/giri943/strapi-plugin-mfa/issues). For security problems, use GitHub's private vulnerability reporting rather than a public issue.
+This plugin is free and built in my spare time. If it helps your team or gets you through a security audit, please consider [sponsoring me on GitHub](https://github.com/sponsors/giri943). It keeps fixes coming and pays for the Strapi 5 version.
+
+## Feedback
+
+Found a bug or have an idea? [Open an issue](https://github.com/giri943/strapi-plugin-mfa/issues). Please report security problems privately through [GitHub security advisories](https://github.com/giri943/strapi-plugin-mfa/security/advisories/new), not in a public issue.
 
 ## Development
 
 ```bash
 npm install
-npm run check      # typecheck, unit tests and build
-npm run pack:local -- --install ./playground-v4
+npm run check                                     # types, unit tests, build
+npm run pack:local -- --install ./playground-v4   # try it in the bundled Strapi 4 app
 ```
-
-`playground-v4/` is a Strapi 4 app that installs the packed tarball the same way a user installs from npm.
 
 ## Licence
 
-MIT © Girish Soman
+MIT © [Girish Soman](https://github.com/giri943)

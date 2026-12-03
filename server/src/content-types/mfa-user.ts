@@ -26,6 +26,8 @@ export default {
       emailCodeSentAt: { type: 'datetime' },
       emailCodeAttempts: { type: 'integer', default: 0 },
       lastVerifiedAt: { type: 'datetime' },
+      // Bumped on every write; guarded updates use it to stay atomic.
+      version: { type: 'integer', default: 0 },
     },
   },
 };

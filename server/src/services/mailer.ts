@@ -9,7 +9,8 @@ export default ({ strapi }: { strapi: Strapi }) => ({
     const emailPlugin = strapi.plugin('email');
     if (!emailPlugin) throw new EmailSendError('The email plugin is not installed');
 
-    const subject = `${issuer} sign-in code: ${code}`;
+    // Keep the code out of the subject so it does not show in notification previews.
+    const subject = `Your ${issuer} sign-in code`;
     const text = [
       `Your ${issuer} admin sign-in code is ${code}.`,
       `It expires in ${ttlMinutes} minutes and works once.`,

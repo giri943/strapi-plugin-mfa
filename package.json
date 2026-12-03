@@ -1,7 +1,7 @@
 {
   "name": "strapi-plugin-mfa",
   "version": "1.0.0-beta.0",
-  "description": "Multi-factor authentication for the Strapi admin panel: authenticator apps (TOTP), recovery codes and optional email codes, with per-role enforcement.",
+  "description": "Two-factor authentication (2FA / MFA) for the Strapi 4 admin panel. TOTP authenticator apps, recovery codes and optional email codes, required for everyone or per role. Free, no Enterprise licence.",
   "license": "MIT",
   "author": "Girish Soman (https://github.com/giri943)",
   "repository": {
@@ -21,18 +21,22 @@
     "strapi-plugin",
     "strapi4",
     "strapi-v4",
-    "mfa",
+    "strapi-2fa",
+    "strapi-mfa",
     "2fa",
+    "mfa",
     "two-factor",
     "two-factor-authentication",
     "multi-factor-authentication",
     "totp",
+    "otp",
     "authenticator",
     "google-authenticator",
+    "microsoft-authenticator",
     "recovery-codes",
-    "otp",
-    "admin-panel",
-    "security"
+    "admin-security",
+    "strapi-security",
+    "login-security"
   ],
   "type": "commonjs",
   "engines": {

@@ -4,7 +4,7 @@ module.exports = ({ env }) => ({
     config: {
       enabled: env.bool('MFA_ENABLED', true),
       encryptionKey: env('MFA_ENCRYPTION_KEY'),
-      issuer: 'MFA Playground',
+      issuer: env('MFA_ISSUER', 'MFA Playground'),
     },
   },
   // EMAIL_PROVIDER=ses uses Amazon SES; otherwise SMTP, defaulting to the local mail catcher.

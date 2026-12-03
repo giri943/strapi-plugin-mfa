@@ -14,10 +14,23 @@ export default ({ strapi }: { strapi: Strapi }) => {
       return query().findMany({ where: { userId: { $in: userIds } } });
     },
 
-    async upsert(userId: number, data: Partial<MfaRecord>): Promise<MfaRecord> {
-      const existing = await this.find(userId);
-      if (existing) return query().update({ where: { id: existing.id }, data });
-      return query().create({ data: { failedAttempts: 0, emailCodeAttempts: 0, ...data, userId } });
+    // Writes only if nobody changed the row since it was read; false means a concurrent write won.
+    async save(userId: number, read: MfaRecord | null, data: Partial<MfaRecord>): Promise<boolean> {
+      if (!read) {
+        try {
+          await query().create({ data: { failedAttempts: 0, emailCodeAttempts: 0, ...data, userId, version: 1 } });
+          return true;
+        } catch {
+          // The unique userId index rejects a second concurrent create.
+          return false;
+        }
+      }
+      const version = read.version ?? null;
+      const { count } = await query().updateMany({
+        where: { id: read.id, version: version === null ? { $null: true } : version },
+        data: { ...data, version: (version ?? 0) + 1 },
+      });
+      return count === 1;
     },
 
     async remove(userId: number) {

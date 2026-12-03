@@ -20,12 +20,24 @@ const CONFIG: PluginConfig = {
 };
 const USER: AdminUser = { id: 1, email: 'jane@example.com', roles: [{ id: 3, code: 'strapi-editor' }] };
 
-function harness(settingsPatch: Partial<Settings> = {}) {
-  const records = new Map<number, MfaRecord>();
-  const sessions = new Map<string, { userId: number; verifiedAt: string; method: string }>();
-  const sent: string[] = [];
-  const settings: Settings = { ...DEFAULT_SETTINGS, ...settingsPatch };
+type Stores = {
+  records: Map<number, MfaRecord>;
+  sessions: Map<string, { userId: number; verifiedAt: string; method: string }>;
+  sent: string[];
+  settings: Settings;
+};
+
+function harness(settingsPatch: Partial<Settings> = {}, shared?: Stores) {
+  // Passing another harness's stores simulates a second Strapi server on the same database.
+  const stores: Stores = shared ?? {
+    records: new Map(),
+    sessions: new Map(),
+    sent: [],
+    settings: { ...DEFAULT_SETTINGS, ...settingsPatch },
+  };
+  const { records, sessions, sent, settings } = stores;
   const services: Record<string, any> = {};
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
 
   const strapi = {
     config: {
@@ -39,12 +51,24 @@ function harness(settingsPatch: Partial<Settings> = {}) {
     plugin: () => ({ service: (name: string) => services[name] }),
   };
 
+  // Mirrors records.ts: copies on read, compare-and-swap on version for writes.
   services.records = {
-    find: async (userId: number) => records.get(userId) ?? null,
-    upsert: async (userId: number, data: Partial<MfaRecord>) => {
-      const next = { ...(records.get(userId) ?? ({ id: userId, userId } as MfaRecord)), ...data };
-      records.set(userId, next);
-      return next;
+    find: async (userId: number) => {
+      await tick();
+      const row = records.get(userId);
+      return row ? { ...row } : null;
+    },
+    save: async (userId: number, read: MfaRecord | null, data: Partial<MfaRecord>) => {
+      await tick();
+      const current = records.get(userId);
+      if (!read) {
+        if (current) return false;
+        records.set(userId, { id: userId, userId, failedAttempts: 0, ...data, version: 1 } as MfaRecord);
+        return true;
+      }
+      if (!current || (current.version ?? null) !== (read.version ?? null)) return false;
+      records.set(userId, { ...current, ...data, version: (read.version ?? 0) + 1 });
+      return true;
     },
     remove: async (userId: number) => records.delete(userId),
   };
@@ -52,8 +76,8 @@ function harness(settingsPatch: Partial<Settings> = {}) {
     find: async (token: string) => sessions.get(token) ?? null,
     markVerified: async (token: string, userId: number, method: string) =>
       sessions.set(token, { userId, method, verifiedAt: new Date().toISOString() }),
-    removeForUser: async (userId: number) => {
-      for (const [token, row] of sessions) if (row.userId === userId) sessions.delete(token);
+    removeForUser: async (userId: number, exceptToken?: string) => {
+      for (const [token, row] of sessions) if (row.userId === userId && token !== exceptToken) sessions.delete(token);
     },
   };
   services.settings = { get: async () => settings };
@@ -66,8 +90,13 @@ function harness(settingsPatch: Partial<Settings> = {}) {
   services.state = stateService({ strapi });
   services.factors = factorsService({ strapi });
 
-  return { factors: services.factors, state: services.state, mailer: services.mailer, records, sessions, sent, settings };
+  return { factors: services.factors, state: services.state, mailer: services.mailer, stores, records, sessions, sent, settings };
 }
+
+const ageSession = (h: ReturnType<typeof harness>, token: string, minutes: number) => {
+  const row = h.sessions.get(token)!;
+  row.verifiedAt = new Date(Date.now() - minutes * 60 * 1000).toISOString();
+};
 
 async function enrollTotp(h: ReturnType<typeof harness>, token = 'enrol-token') {
   const started = await h.factors.startTotpEnrollment(token, USER);
@@ -135,9 +164,9 @@ describe('authenticator app', () => {
 
   it('keeps the last factor when MFA is required, removes it when optional', async () => {
     await enrollTotp(h);
-    expect(await h.factors.removeFactor(USER, 'totp')).toMatchObject({ ok: false, code: 'MFA_REQUIRED_BY_ADMIN' });
+    expect(await h.factors.removeFactor('enrol-token', USER, 'totp')).toMatchObject({ ok: false, code: 'MFA_REQUIRED_BY_ADMIN' });
     h.settings.enforcement = 'optional';
-    expect(await h.factors.removeFactor(USER, 'totp')).toEqual({ ok: true, data: { removed: true } });
+    expect(await h.factors.removeFactor('enrol-token', USER, 'totp')).toEqual({ ok: true, data: { removed: true } });
     expect(h.records.has(USER.id)).toBe(false);
   });
 
@@ -195,5 +224,96 @@ describe('email codes', () => {
   it('cannot be used for sign-in by an account that never turned them on', async () => {
     await enrollTotp(h);
     expect(await h.factors.sendEmailCode('t2', USER, 'verify')).toMatchObject({ ok: false, code: 'MFA_METHOD_UNAVAILABLE' });
+  });
+});
+
+describe('concurrent requests', () => {
+  it('count every wrong code in a parallel burst and lock at the limit', async () => {
+    const h = harness({ enforcement: 'all' });
+    await enrollTotp(h);
+    const burst = await Promise.all(
+      ['000000', '000001', '000002', '000003', '000004', '000005'].map((code) => h.factors.verify('t2', USER, 'totp', code))
+    );
+    const statuses = burst.map((result: any) => result.status);
+    expect(statuses.filter((status: number) => status === 400)).toHaveLength(2);
+    expect(statuses.filter((status: number) => status === 429).length).toBeGreaterThanOrEqual(1);
+    expect(h.records.get(USER.id)!.lockedUntil).toBeTruthy();
+  });
+
+  it('accept a recovery code only once, even from two servers at the same moment', async () => {
+    const a = harness({ enforcement: 'all' });
+    const { recoveryCodes } = await enrollTotp(a);
+    const b = harness({}, a.stores);
+    const [first, second] = await Promise.all([
+      a.factors.verify('token-a', USER, 'recovery', recoveryCodes[0]),
+      b.factors.verify('token-b', USER, 'recovery', recoveryCodes[0]),
+    ]);
+    expect([first.ok, second.ok].filter(Boolean)).toHaveLength(1);
+    expect([first, second].find((result: any) => !result.ok)).toMatchObject({ status: 409, code: 'MFA_BUSY' });
+    expect(a.sessions.has('token-a') !== a.sessions.has('token-b')).toBe(true);
+  });
+
+  it('send one email when two servers race past the resend limit', async () => {
+    const a = harness({ enforcement: 'all', allowEmail: true });
+    const b = harness({}, a.stores);
+    await Promise.all([a.factors.sendEmailCode('t', USER, 'enroll'), b.factors.sendEmailCode('t', USER, 'enroll')]);
+    expect(a.sent.length).toBe(1);
+  });
+});
+
+describe('changing factors on a signed-in session', () => {
+  let h: ReturnType<typeof harness>;
+  beforeEach(() => {
+    h = harness({ enforcement: 'all', allowEmail: true });
+  });
+
+  it('needs a code entered in the last 15 minutes', async () => {
+    await enrollTotp(h, 'session');
+    ageSession(h, 'session', 16);
+    for (const attempt of [
+      () => h.factors.startTotpEnrollment('session', USER),
+      () => h.factors.regenerateRecoveryCodes('session', USER),
+      () => h.factors.removeFactor('session', USER, 'totp'),
+      () => h.factors.sendEmailCode('session', USER, 'enroll'),
+    ]) {
+      expect(await attempt()).toMatchObject({ ok: false, status: 403, code: 'MFA_STEP_UP' });
+    }
+  });
+
+  it('works again after a step-up code', async () => {
+    const { secret } = await enrollTotp(h, 'session');
+    ageSession(h, 'session', 16);
+    const stepped = await h.factors.stepUp('session', USER, 'totp', codeAt(secret, stepAt(Date.now()) + 1));
+    expect(stepped.ok).toBe(true);
+    expect(await h.factors.regenerateRecoveryCodes('session', USER)).toMatchObject({ ok: true });
+  });
+
+  it('refuses step-up for a token that never passed sign-in', async () => {
+    const { secret } = await enrollTotp(h);
+    const result = await h.factors.stepUp('pending', USER, 'totp', codeAt(secret, stepAt(Date.now()) + 1));
+    expect(result).toMatchObject({ status: 403, code: 'MFA_REQUIRED' });
+  });
+
+  it('signs out other sessions when the authenticator is replaced', async () => {
+    const { secret } = await enrollTotp(h, 'phone');
+    await h.factors.verify('laptop', USER, 'totp', codeAt(secret, stepAt(Date.now()) + 1));
+    const started = await h.factors.startTotpEnrollment('phone', USER);
+    if (!started.ok) throw new Error(started.message);
+    const replaced = await h.factors.confirmTotpEnrollment('phone', USER, codeAt(started.data.secret, stepAt(Date.now())));
+    expect(replaced.ok).toBe(true);
+    expect(h.sessions.has('phone')).toBe(true);
+    expect(h.sessions.has('laptop')).toBe(false);
+  });
+});
+
+describe('turning email codes off', () => {
+  it('keeps email for admins who have nothing else', async () => {
+    const h = harness({ enforcement: 'optional', allowEmail: true });
+    await h.factors.sendEmailCode('t1', USER, 'enroll');
+    await h.factors.confirmEmailEnrollment('t1', USER, h.sent[0]);
+    h.settings.allowEmail = false;
+    expect(await h.state.resolve('t2', USER.id, USER)).toEqual({ state: 'challenge', methods: ['email', 'recovery'] });
+    expect(await h.factors.sendEmailCode('t2', USER, 'verify')).toMatchObject({ ok: true });
+    expect(await h.factors.verify('t2', USER, 'email', h.sent[1])).toMatchObject({ ok: true });
   });
 });

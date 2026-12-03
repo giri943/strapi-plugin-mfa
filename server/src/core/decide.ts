@@ -14,7 +14,8 @@ export function challengeMethods(record: MfaRecord | null, settings: Settings): 
   if (!record) return [];
   const methods: Method[] = [];
   if (record.totpConfirmedAt && record.totpSecret) methods.push('totp');
-  if (settings.allowEmail && record.emailEnabled) methods.push('email');
+  // Turning email off must not strip the only factor from email-only users.
+  if (record.emailEnabled && (settings.allowEmail || methods.length === 0)) methods.push('email');
   if (methods.length > 0 && remainingRecoveryCodes(record.recoveryCodes) > 0) methods.push('recovery');
   return methods;
 }

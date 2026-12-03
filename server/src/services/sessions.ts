@@ -63,8 +63,10 @@ export default ({ strapi }: { strapi: Strapi }) => {
       await query().delete({ where: { tokenHash: hashToken(token) } });
     },
 
-    async removeForUser(userId: number) {
-      await query().deleteMany({ where: { userId } });
+    // Signs the user out of verified tokens, optionally keeping the one in use.
+    async removeForUser(userId: number, exceptToken?: string) {
+      const where = exceptToken ? { userId, tokenHash: { $ne: hashToken(exceptToken) } } : { userId };
+      await query().deleteMany({ where });
     },
 
     async purgeExpired() {

@@ -53,6 +53,7 @@ export type MfaRecord = {
   emailCodeSentAt: string | null;
   emailCodeAttempts: number | null;
   lastVerifiedAt: string | null;
+  version: number | null;
 };
 
 export type SessionState =

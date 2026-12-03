@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decideState, isRequired } from '../src/core/decide';
+import { createRateLimiter } from '../src/core/rate-limit';
 import { generateRecoveryCodes } from '../src/core/recovery';
 import { DEFAULT_SETTINGS, validateSettings } from '../src/services/settings';
 import type { MfaRecord, Settings } from '../src/types';
@@ -23,6 +24,7 @@ const record = (patch: Partial<MfaRecord> = {}): MfaRecord => ({
   emailCodeExpiresAt: null,
   emailCodeSentAt: null,
   emailCodeAttempts: 0,
+  version: 1,
   lastVerifiedAt: null,
   ...patch,
 });
@@ -63,13 +65,17 @@ describe('decideState', () => {
     });
   });
 
-  it('offers email only while the admin allows it', () => {
+  it('drops email when turned off, unless it is the only factor', () => {
     const emailOnly = record({ totpSecret: null, totpConfirmedAt: null, emailEnabled: true });
-    expect(decideState({ session: null, record: emailOnly, user, settings: settings({ allowEmail: true }), now })).toEqual({
+    const both = record({ emailEnabled: true });
+    const challenge = { state: 'challenge', methods: ['email', 'recovery'] };
+    expect(decideState({ session: null, record: emailOnly, user, settings: settings({ allowEmail: true }), now })).toEqual(challenge);
+    // Never a downgrade to password-only.
+    expect(decideState({ session: null, record: emailOnly, user, settings: settings(), now })).toEqual(challenge);
+    expect(decideState({ session: null, record: both, user, settings: settings(), now })).toEqual({
       state: 'challenge',
-      methods: ['email', 'recovery'],
+      methods: ['totp', 'recovery'],
     });
-    expect(decideState({ session: null, record: emailOnly, user, settings: settings(), now }).state).toBe('verified');
   });
 
   it('does not offer recovery codes once they are used up', () => {
@@ -122,5 +128,16 @@ describe('validateSettings', () => {
     [{ reverifyAfterDays: 366 }],
   ])('rejects %j', (input) => {
     expect(validateSettings(input).ok).toBe(false);
+  });
+});
+
+describe('rate limiter', () => {
+  it('allows the limit per window, then refuses until the window resets', () => {
+    const limiter = createRateLimiter({ limit: 2, windowMs: 1000 });
+    expect(limiter.take('u', 0).ok).toBe(true);
+    expect(limiter.take('u', 10).ok).toBe(true);
+    expect(limiter.take('u', 20)).toEqual({ ok: false, retryAt: 1000 });
+    expect(limiter.take('other', 20).ok).toBe(true);
+    expect(limiter.take('u', 1000).ok).toBe(true);
   });
 });

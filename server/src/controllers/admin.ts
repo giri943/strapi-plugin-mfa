@@ -1,3 +1,4 @@
+import { SUPER_ADMIN_CODE } from '../constants';
 import { sendError } from '../middlewares/token';
 import type { KoaContext, Strapi } from '../types';
 
@@ -42,6 +43,18 @@ export default ({ strapi }: { strapi: Strapi }) => {
       if (userId === ctx.state.user.id) {
         return sendError(ctx, 400, 'MFA_BAD_REQUEST', 'Manage your own MFA from your account page');
       }
+
+      const findWithRoles = (id: number) =>
+        strapi.db.query('admin::user').findOne({ where: { id }, populate: ['roles'] });
+      const isSuperAdmin = (user: { roles?: Array<{ code: string }> } | null) =>
+        Boolean(user?.roles?.some((role) => role.code === SUPER_ADMIN_CODE));
+      const [target, actor] = await Promise.all([findWithRoles(userId), findWithRoles(ctx.state.user.id)]);
+      if (!target) return sendError(ctx, 404, 'MFA_NOT_FOUND', 'User not found');
+      // Only a super admin may weaken another super admin's sign-in.
+      if (isSuperAdmin(target) && !isSuperAdmin(actor)) {
+        return sendError(ctx, 403, 'MFA_FORBIDDEN', 'Only a super admin can reset a super admin');
+      }
+
       await service('factors').resetUser(userId, ctx.state.user.id);
       ctx.body = { data: { reset: true } };
     },
