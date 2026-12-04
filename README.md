@@ -38,8 +38,6 @@ Free and open source. No Strapi Enterprise licence needed.
 
 Version 2 works in JavaScript and TypeScript projects on every Strapi 5 release, from 5.0.0 to the latest. Strapi 5.24 changed how admin sign-in works (short access tokens and refreshable sessions); the plugin detects which kind your Strapi uses, so there is nothing to configure. Every change is tested end to end on Strapi 5.0.0, 5.23.6, 5.24.2 and the latest 5.x, in a JavaScript and a TypeScript project each, and the latest release is tested again every week.
 
-> 2.x is in beta. Until 2.0.0 is out, install it with `npm install strapi-plugin-mfa@beta`.
-
 ## Install
 
 **1. Add the package**
