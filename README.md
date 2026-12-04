@@ -12,8 +12,8 @@ Add a second step to your Strapi admin login. After their password, admins type 
 Free and open source. No Strapi Enterprise licence needed.
 
 <p align="center">
-  <a href="https://github.com/giri943/strapi-plugin-mfa/blob/main/assets/video/mfa-demo.mp4">
-    <img src="https://raw.githubusercontent.com/giri943/strapi-plugin-mfa/main/assets/video/mfa-demo.webp" alt="Demo: an admin sets up an authenticator app, saves recovery codes and signs in with a code" width="800">
+  <a href="https://github.com/giri943/strapi-plugin-mfa/blob/v4/assets/video/mfa-demo.mp4">
+    <img src="https://raw.githubusercontent.com/giri943/strapi-plugin-mfa/v4/assets/video/mfa-demo.webp" alt="Demo: an admin sets up an authenticator app, saves recovery codes and signs in with a code" width="800">
   </a>
 </p>
 
