@@ -13,8 +13,10 @@ Free and open source. No Strapi Enterprise licence needed.
 
 <p align="center">
   <a href="https://github.com/giri943/strapi-plugin-mfa/blob/main/assets/video/mfa-demo.mp4">
-    <img src="https://raw.githubusercontent.com/giri943/strapi-plugin-mfa/main/assets/video/mfa-demo.webp" alt="Demo: an admin sets up an authenticator app, saves recovery codes and signs in with a code" width="800">
+    <img src="https://raw.githubusercontent.com/giri943/strapi-plugin-mfa/main/assets/video/mfa-demo.webp" alt="Demo on Strapi 5: an admin signs in, sets up an authenticator app, saves recovery codes, reviews the policy and admin users, then signs in again with a code" width="800">
   </a>
+  <br>
+  <sub>Strapi 5: first sign-in with setup, recovery codes, the policy and admin users page, then an everyday sign-in. <a href="https://github.com/giri943/strapi-plugin-mfa/blob/main/assets/video/mfa-demo.mp4">Watch the full video</a>.</sub>
 </p>
 
 ## What you get

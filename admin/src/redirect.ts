@@ -2,8 +2,16 @@
 const TOKEN_KEY = 'jwtToken';
 // Strapi 5.23+ sets this flag at sign-in, also when the token itself goes to a cookie.
 const STATUS_KEY = 'isLoggedIn';
+// Responses that hand the admin a new sign-in token.
+const SIGN_IN = /\/admin\/(login|register|register-admin)$/;
+// Longest time the admin stays covered if a check or redirect never finishes.
+const COVER_LIMIT_MS = 6000;
+// The usual redirect follows the admin storing its token; this one runs if that never happens.
+const FALLBACK_REDIRECT_MS = 2500;
 let checking = false;
 let redirecting = false;
+
+type Status = { state?: string; adminPath?: string };
 
 function readCookie(name: string): string | null {
   let value: string | null = null;
@@ -31,6 +39,22 @@ function readToken(): string | null {
   }
 }
 
+const needsSecondStep = (status: Status | null) => status?.state === 'challenge' || status?.state === 'enroll';
+
+// Hides the admin, in the MFA page's own colours, so it never flashes before the redirect.
+function cover(): () => void {
+  const el = document.createElement('div');
+  const dark = window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+  Object.assign(el.style, { position: 'fixed', inset: '0', zIndex: '2147483647', background: dark ? '#181826' : '#f6f6f9' });
+  el.setAttribute('aria-hidden', 'true');
+  (document.body ?? document.documentElement).appendChild(el);
+  const timer = setTimeout(() => el.remove(), COVER_LIMIT_MS);
+  return () => {
+    clearTimeout(timer);
+    el.remove();
+  };
+}
+
 function goToMfa(adminPath: string) {
   if (redirecting) return;
   redirecting = true;
@@ -39,29 +63,62 @@ function goToMfa(adminPath: string) {
   location.replace(`${adminPath}/mfa?next=${encodeURIComponent(next)}`);
 }
 
+async function statusFor(token: string, request: typeof fetch): Promise<Status | null> {
+  try {
+    const backend = (window as { strapi?: { backendURL?: string } }).strapi?.backendURL ?? '';
+    const response = await request(`${backend}/mfa/status`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!response.ok) return null;
+    const { data } = await response.json();
+    return data ?? null;
+  } catch {
+    // The server-side guard still blocks every request, so a failed check is safe.
+    return null;
+  }
+}
+
 async function check() {
   const token = readToken();
   if (!token || checking || redirecting) return;
   checking = true;
   try {
-    const backend = (window as { strapi?: { backendURL?: string } }).strapi?.backendURL ?? '';
-    const response = await fetch(`${backend}/mfa/status`, { headers: { Authorization: `Bearer ${token}` } });
-    if (!response.ok) return;
-    const { data } = await response.json();
-    if (data?.state === 'challenge' || data?.state === 'enroll') goToMfa(data.adminPath ?? '');
-  } catch {
-    // The server-side guard still blocks every request, so a failed check is safe.
+    const status = await statusFor(token, window.fetch);
+    if (needsSecondStep(status)) goToMfa(status?.adminPath ?? '');
   } finally {
     checking = false;
+  }
+}
+
+function urlOf(input: RequestInfo | URL): string {
+  if (typeof input === 'string') return input;
+  if (input instanceof URL) return input.href;
+  return input.url;
+}
+
+// Covers the admin as soon as a sign-in succeeds, until we know whether it needs a second step.
+async function onSignIn(response: Response, request: typeof fetch) {
+  const uncover = cover();
+  try {
+    const body = await response.clone().json();
+    const token = body?.data?.accessToken ?? body?.data?.token;
+    const status = typeof token === 'string' ? await statusFor(token, request) : null;
+    if (!needsSecondStep(status)) return uncover();
+    // Keep it covered; check() redirects once the admin has stored its token.
+    setTimeout(() => goToMfa(status?.adminPath ?? ''), FALLBACK_REDIRECT_MS);
+  } catch {
+    uncover();
   }
 }
 
 // Catches the guard's answer on any admin request, wherever the token is stored.
 function watchResponses() {
   const original = window.fetch;
+  const request = original.bind(window);
   window.fetch = async function mfaFetch(this: unknown, ...args: Parameters<typeof fetch>) {
     const response = await original.apply(this, args);
-    if (response.status === 403 && !redirecting) {
+    const method = (args[1]?.method ?? (args[0] instanceof Request ? args[0].method : 'GET')).toUpperCase();
+    if (response.ok && method === 'POST' && SIGN_IN.test(new URL(urlOf(args[0]), location.href).pathname)) {
+      await onSignIn(response, request);
+    } else if (response.status === 403 && !redirecting) {
       response
         .clone()
         .json()

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.0-beta.1
+
+- The admin dashboard no longer shows for a split second after the password step when the sign-in still needs a code. The admin stays covered, in the MFA page's colours, until the plugin knows whether a code is needed.
+- README demo recorded on Strapi 5.
+
 ## 2.0.0-beta.0
 
 First beta for Strapi 5, from 5.0.0 to the latest release, in JavaScript and TypeScript projects. Strapi 4 stays on 1.x (`npm install strapi-plugin-mfa@1`, `v4` branch).
