@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.1
+
+- README: yarn commands next to the npm ones. No code changes.
+
 ## 2.0.0
 
 First stable release for Strapi 5. Same as `2.0.0-beta.0`, plus:
