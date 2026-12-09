@@ -140,6 +140,11 @@ async function test() {
   const base = `http://localhost:${appPort()}`;
   console.log(`Strapi ${version} ${lang.toUpperCase()} (${mode} mode) on ${base}`);
 
+  // Another server on this port would answer the health check and get the tests.
+  if (await fetch(`${base}/_health`).then(() => true, () => false)) {
+    fail(`Port ${appPort()} is already in use. Stop that server, or create the app again with another --port.`);
+  }
+
   for (const stale of ['.tmp', 'dist', 'build', '.strapi', 'screenshots']) rmSync(path.join(dir, stale), { recursive: true, force: true });
   run(process.execPath, [strapiBin(), 'build'], dir);
 

@@ -10,6 +10,8 @@ It does **not** protect against malware on the admin's computer, a stolen token 
 
 ## How enforcement works
 
+- Two-step verification has a master switch, off for new installs. While it is off the guard returns before any lookup, nobody is asked for a code, and setup is refused (`403 MFA_NOT_ALLOWED`). Saved methods are kept but not used.
+- While it is on, an admin is asked for a code when they are required (everyone, a selected role, or switched on one by one) or, if *Others may turn it on for themselves* is allowed, when they set it up themselves. Admins who are neither sign in with only a password.
 - Every request with a valid admin token goes through a middleware that runs after Strapi's own security, CORS and body middlewares.
 - Verification belongs to one sign-in. On Strapi 5.24 and later that is Strapi's admin session (the `sessionId` in the access token); on 5.0 to 5.23 it is the token itself. `mfa_sessions` stores the SHA-256 of the session id or token, for the same user, with an expiry. Tokens and session ids themselves are never stored.
 - Until the token is verified, the only calls it can make are the ones the admin needs to boot and show the MFA page, the MFA endpoints themselves, token renewal and sign-out. Everything else returns `403` with `details.code = "MFA_REQUIRED"`. A `403` is used deliberately: Strapi's admin signs the user out on `401`.
@@ -43,7 +45,7 @@ These counters hold under parallel requests and across several Strapi servers:
 
 ## Enrolment
 
-The first setup is trust on first use: whoever signs in with the password first, after the policy starts requiring MFA or after an admin reset, sets up the account. Switch the policy on when your admins are ready to sign in, and reset accounts only on a verified request.
+The first setup is trust on first use: whoever signs in with the password first, after the policy starts requiring MFA or after an admin reset, sets up the account. Switch admins on when they are ready to sign in, and reset accounts only on a verified request. A reset keeps the admin switched on, so they must set up again.
 
 A token that still owes a code can never add a new authenticator, so a stolen password cannot be used to enrol the attacker's phone. An unfinished setup expires after 15 minutes.
 
@@ -57,10 +59,13 @@ Turning *Allow email codes* off stops new email setups. Admins whose only method
 
 ## Admin actions
 
-- The settings and the policy need `plugin::mfa.settings.read` / `settings.update`.
-- The users list and resets also need Strapi's own `admin::users.read`, so the plugin never shows more than the Users page would.
-- Only a super admin can reset a super admin. Nobody can reset their own MFA from the users list.
-- Deleting an admin user deletes their MFA record and verified sessions.
+- The settings and the policy need `plugin::mfa.settings.read` / `settings.update`. The per-user **Required** switch needs `settings.update`, resets need `users.reset`.
+- The users list, the per-user switch and resets also need Strapi's own `admin::users.read`, so the plugin never shows more than the Users page would.
+- Only a super admin can turn the master switch on or off, change the per-user switch of a super admin, or reset a super admin. Nobody can reset their own MFA from the users list.
+- The per-user list changes only through `PUT /mfa/users/:id/required`; a policy save cannot rewrite it.
+- Changing the policy, a per-user switch or a reset needs the acting admin's code from the last 15 minutes when they have MFA (`403 MFA_STEP_UP`, then `POST /mfa/step-up`). A stolen verified token cannot quietly switch MFA off for others.
+- Every policy change, per-user switch and reset is logged as a warning with the acting admin's id.
+- Deleting an admin user deletes their MFA record and verified sessions, and drops them from the per-user list.
 
 ## The MFA pages
 
@@ -72,7 +77,9 @@ Successful verifications, setups, replacements, removals, recovery-code use, loc
 
 ## Known limits
 
-- With several Strapi instances, settings and verification state are cached for `cacheSeconds` (default 15). A reset or sign-out can take that long to reach the other instances.
+- With several Strapi instances, settings and verification state are cached for `cacheSeconds` (default 15). A reset, a switch or a sign-out can take that long to reach the other instances.
+- The policy is stored in Strapi's core store. Two super admins changing it on two different servers in the same instant could overwrite each other's change; the page shows the result after each save, so check it if you work in parallel.
+- An admin who has no method of their own can change the policy without a code, because there is nothing to ask for. Turn it on for super admins first.
 - Email is a weaker second factor than an app. Leave it off unless your admins need it.
 - If `encryptionKey` is not set (development only), rotating `ADMIN_JWT_SECRET` makes stored authenticator secrets unreadable. Users can still sign in with recovery codes, and an admin can reset them.
 - The 10-a-minute limiter lives in memory per server. The database lockout is the limit that holds across servers.
@@ -85,15 +92,15 @@ Reviewed against the plugin's own code and the Strapi 5 internals it hooks into,
 
 | Category | Status | How the plugin handles it |
 | --- | --- | --- |
-| A01 Broken Access Control | Addressed | Server-side guard on every admin route with an exact allow-list that fails closed. Admin endpoints use Strapi RBAC, and the users list and resets also need `admin::users.read`. Super admins can only be reset by super admins. The `next` redirect is restricted to the same origin. |
+| A01 Broken Access Control | Addressed | Server-side guard on every admin route with an exact allow-list that fails closed. Admin endpoints use Strapi RBAC, and the users list and resets also need `admin::users.read`. Only super admins can turn MFA off, switch it off for a super admin, or reset one. The `next` redirect is restricted to the same origin. |
 | A02 Cryptographic Failures | Addressed | AES-256-GCM with random IVs and HKDF key derivation. A separate `encryptionKey` is required in production. Recovery and email codes are stored as SHA-256 hashes, and codes are compared in constant time. |
 | A03 Injection | Addressed | All database access goes through Strapi's query engine with parameters. Settings are validated against a strict schema, and HTML output (pages, email) is escaped or built as DOM text. |
-| A04 Insecure Design | Addressed | Pending tokens cannot enrol. Factor changes need a fresh code, and replacing the app signs out other sessions. Turning email off cannot downgrade anyone to password-only. Lockout is per user across all methods. |
-| A05 Security Misconfiguration | Addressed | Safe defaults: lockout on, email off, nothing enforced until an admin chooses. Strict CSP, `X-Frame-Options: DENY`, `no-store` on the MFA pages. Startup fails in production without an encryption key. |
+| A04 Insecure Design | Addressed | Pending tokens cannot enrol. Factor changes, policy changes, per-user switches and resets need a fresh code, and replacing the app signs out other sessions. Turning email off cannot downgrade anyone to password-only. Lockout is per user across all methods. |
+| A05 Security Misconfiguration | Addressed | Safe defaults: off until a super admin turns it on, lockout on, email off, self-setup off. Upgrades keep the saved policy on, so nobody loses protection. Strict CSP, `X-Frame-Options: DENY`, `no-store` on the MFA pages. Startup fails in production without an encryption key. |
 | A06 Vulnerable and Outdated Components | Addressed | Two runtime dependencies (`jsonwebtoken`, `qrcode-generator`), `npm audit` clean at release. Strapi packages are peer dependencies from your project. |
 | A07 Identification and Authentication Failures | Addressed | The purpose of the plugin. Atomic attempt counting and single-use codes under concurrency, TOTP replay protection, per-user rate limit, sign-ins tied to Strapi's own sessions from 5.24, unique `jti` per sign-in before that. |
 | A08 Software and Data Integrity Failures | Addressed | Page scripts and styles are served from the package itself, with no CDN. No untrusted data is deserialised. GCM authenticates every stored secret. |
-| A09 Security Logging and Monitoring Failures | Addressed | Wrong codes, lockouts, rate-limit hits (with IP), setups, removals, resets and settings changes are logged. Secrets and codes are never logged. |
+| A09 Security Logging and Monitoring Failures | Addressed | Wrong codes, lockouts, rate-limit hits (with IP), setups, removals, resets, per-user switches and settings changes (with the acting admin) are logged. Secrets and codes are never logged. |
 | A10 Server-Side Request Forgery | Not applicable | The plugin makes no outbound requests. Email goes through your configured Strapi email provider. |
 
 ## Reporting a vulnerability

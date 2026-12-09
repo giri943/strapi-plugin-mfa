@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.0-beta.0
+
+- **Off until a super admin turns it on.** A new master switch, off for new installs: admins sign in with only a password, the admin API is not checked, the sign-in screen is not covered, and setup is refused. Only a super admin can switch it on or off.
+- **Required, admin by admin.** A **Required** switch on each row of the users list. It saves straight away and applies from the admin's next click; anyone not set up is walked through setup first. Switching someone off keeps their setup for later.
+- Policy is now *admins switched on in the list*, *Everyone*, or *Admins with selected roles* plus the list. The old *Optional* policy becomes the list plus the new **Others may turn it on for themselves** option (off by default).
+- Changing the policy, a per-user switch or a reset now needs the acting admin's own code from the last 15 minutes, asked for in a dialog on the settings page. Only a super admin can switch off or reset a super admin. Every change is logged with the acting admin.
+- Upgrades keep working as before: a policy saved by 2.0 or 1.x is switched on, with self-setup allowed.
+- New endpoint `PUT /mfa/users/:id/required`.
+
 ## 2.0.1
 
 - README: yarn commands next to the npm ones. No code changes.

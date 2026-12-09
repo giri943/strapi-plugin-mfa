@@ -524,6 +524,18 @@
       return location.replace(BASE + '/mfa?next=' + encodeURIComponent(BASE + '/mfa/account'));
     }
     const a = status.account;
+    const back = actions(h('a', { class: 'button secondary', href: BASE + '/' }, 'Back to the admin'));
+    if (!a || !a.canSetUp) {
+      return render(
+        header(
+          'Two-step verification',
+          status.active === false
+            ? 'Two-step verification is turned off for this admin panel. A super admin can turn it on.'
+            : 'Two-step verification is not turned on for your account. A super admin can turn it on for you.'
+        ),
+        back
+      );
+    }
     const error = errorLine();
     const reload = function () { account(); };
     const afterEnroll = function (codes) {
@@ -593,7 +605,7 @@
       ),
       h('dl', { class: 'rows' }, rows),
       error,
-      actions(h('a', { class: 'button secondary', href: BASE + '/' }, 'Back to the admin'))
+      back
     );
   }
 

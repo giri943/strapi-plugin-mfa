@@ -4,11 +4,15 @@ export type Strapi = any;
 export type KoaContext = any;
 export type Next = () => Promise<unknown>;
 
-export type Enforcement = 'optional' | 'all' | 'roles';
+// 'users': only admins switched on one by one; roles and 'all' add to them.
+export type Enforcement = 'users' | 'all' | 'roles';
 
 export type Settings = {
+  active: boolean;
   enforcement: Enforcement;
   roleIds: number[];
+  userIds: number[];
+  allowSelfEnroll: boolean;
   allowEmail: boolean;
   reverifyAfterDays: number;
 };

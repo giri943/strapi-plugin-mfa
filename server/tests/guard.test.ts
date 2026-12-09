@@ -2,18 +2,20 @@ import { describe, expect, it, vi } from 'vitest';
 import guard, { isAllowedWhilePending } from '../src/middlewares/guard';
 import type { SessionState } from '../src/types';
 
-const fakeStrapi = (state: SessionState, validIds: Record<string, number> = { good: 1 }) => {
+const fakeStrapi = (state: SessionState, validIds: Record<string, number> = { good: 1 }, active = true) => {
   const resolve = vi.fn(async () => state);
+  const settings = { get: vi.fn(async () => ({ active })) };
+  const services: Record<string, unknown> = {
+    auth: { decode: (token: string) => (token in validIds ? { userId: validIds[token], key: token } : null) },
+    settings,
+    state: { resolve },
+  };
   return {
     resolve,
+    settings,
     strapi: {
       config: { get: (_key: string, fallback?: unknown) => fallback },
-      plugin: () => ({
-        service: (name: string) =>
-          name === 'auth'
-            ? { decode: (token: string) => (token in validIds ? { userId: validIds[token], key: token } : null) }
-            : { resolve },
-      }),
+      plugin: () => ({ service: (name: string) => services[name] }),
     },
   };
 };
@@ -74,6 +76,22 @@ describe('guard', () => {
     const next = vi.fn(async () => undefined);
     await guard(strapi)(ctx('DELETE', '/admin/users/4', 'good'), next);
     expect(next).toHaveBeenCalled();
+  });
+
+  it('does nothing while switched off', async () => {
+    const { strapi, resolve } = fakeStrapi({ state: 'enroll', methods: ['totp'] }, { good: 1 }, false);
+    const next = vi.fn(async () => undefined);
+    await guard(strapi)(ctx('GET', '/content-manager/init', 'good'), next);
+    expect(next).toHaveBeenCalled();
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the settings lookup throws', async () => {
+    const { strapi, settings } = fakeStrapi({ state: 'verified', exempt: false });
+    settings.get.mockRejectedValueOnce(new Error('db down'));
+    const next = vi.fn(async () => undefined);
+    await expect(guard(strapi)(ctx('GET', '/admin/users', 'good'), next)).rejects.toThrow('db down');
+    expect(next).not.toHaveBeenCalled();
   });
 
   it('fails closed when the state lookup throws', async () => {

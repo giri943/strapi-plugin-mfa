@@ -1,4 +1,4 @@
-import { challengeMethods, enrollMethods, isRequired } from '../core/decide';
+import { challengeMethods, enrollMethods, isRequired, mfaApplies } from '../core/decide';
 import { createRateLimiter } from '../core/rate-limit';
 import { remainingRecoveryCodes } from '../core/recovery';
 import { adminBasePath } from '../middlewares/pages';
@@ -47,7 +47,7 @@ export default ({ strapi }: { strapi: Strapi }) => {
     async status(ctx: KoaContext) {
       const { token, user } = context(ctx);
       if (!strapi.config.get('plugin::mfa.enabled', true)) {
-        ctx.body = { data: { state: 'verified', disabled: true, adminPath: adminBasePath(strapi) } };
+        ctx.body = { data: { state: 'verified', active: false, disabled: true, adminPath: adminBasePath(strapi) } };
         return;
       }
 
@@ -61,6 +61,7 @@ export default ({ strapi }: { strapi: Strapi }) => {
       ctx.body = {
         data: {
           state: current.state,
+          active: settings.active,
           adminPath: adminBasePath(strapi),
           methods: current.state === 'challenge' ? current.methods : [],
           enrollMethods: current.state === 'enroll' ? current.methods : enrollMethods(settings),
@@ -70,6 +71,7 @@ export default ({ strapi }: { strapi: Strapi }) => {
             emailAddress: maskEmail(user.email),
             recoveryCodesLeft: remainingRecoveryCodes(record?.recoveryCodes),
             required: isRequired(user, settings),
+            canSetUp: mfaApplies(user, settings),
             allowEmail: settings.allowEmail,
           },
         },

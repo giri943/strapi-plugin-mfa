@@ -21,6 +21,7 @@ export default {
       { method: 'GET', path: '/settings', handler: 'admin.getSettings', config: can(ACTIONS.settingsRead) },
       { method: 'PUT', path: '/settings', handler: 'admin.updateSettings', config: can(ACTIONS.settingsUpdate) },
       { method: 'GET', path: '/users', handler: 'admin.listUsers', config: can(ACTIONS.settingsRead, 'admin::users.read') },
+      { method: 'PUT', path: '/users/:id/required', handler: 'admin.setUserRequired', config: can(ACTIONS.settingsUpdate, 'admin::users.read') },
       { method: 'POST', path: '/users/:id/reset', handler: 'admin.resetUser', config: can(ACTIONS.usersReset, 'admin::users.read') },
     ],
   },

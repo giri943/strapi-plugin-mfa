@@ -33,7 +33,7 @@ function harness(settingsPatch: Partial<Settings> = {}, shared?: Stores) {
     records: new Map(),
     sessions: new Map(),
     sent: [],
-    settings: { ...DEFAULT_SETTINGS, ...settingsPatch },
+    settings: { ...DEFAULT_SETTINGS, active: true, allowSelfEnroll: true, ...settingsPatch },
   };
   const { records, sessions, sent, settings } = stores;
   const services: Record<string, any> = {};
@@ -167,9 +167,20 @@ describe('authenticator app', () => {
   it('keeps the last factor when MFA is required, removes it when optional', async () => {
     await enrollTotp(h);
     expect(await h.factors.removeFactor('enrol-token', USER, 'totp')).toMatchObject({ ok: false, code: 'MFA_REQUIRED_BY_ADMIN' });
-    h.settings.enforcement = 'optional';
+    h.settings.enforcement = 'users';
     expect(await h.factors.removeFactor('enrol-token', USER, 'totp')).toEqual({ ok: true, data: { removed: true } });
     expect(h.records.has(USER.id)).toBe(false);
+  });
+
+  it('refuses setup while switched off or when self-setup is not allowed', async () => {
+    h.settings.active = false;
+    expect(await h.factors.startTotpEnrollment('t-off', USER)).toMatchObject({ ok: false, code: 'MFA_NOT_ALLOWED' });
+    h.settings.active = true;
+    h.settings.enforcement = 'users';
+    h.settings.allowSelfEnroll = false;
+    expect(await h.factors.startTotpEnrollment('t-off2', USER)).toMatchObject({ ok: false, code: 'MFA_NOT_ALLOWED' });
+    h.settings.userIds = [USER.id];
+    expect(await h.factors.startTotpEnrollment('t-on', USER)).toMatchObject({ ok: true });
   });
 
   it('admin reset wipes factors and verified sessions', async () => {
@@ -310,7 +321,7 @@ describe('changing factors on a signed-in session', () => {
 
 describe('turning email codes off', () => {
   it('keeps email for admins who have nothing else', async () => {
-    const h = harness({ enforcement: 'optional', allowEmail: true });
+    const h = harness({ enforcement: 'users', allowEmail: true });
     await h.factors.sendEmailCode('t1', USER, 'enroll');
     await h.factors.confirmEmailEnrollment('t1', USER, h.sent[0]);
     h.settings.allowEmail = false;

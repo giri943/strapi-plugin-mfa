@@ -1,6 +1,13 @@
 import { challengeMethods, isRequired } from '../core/decide';
 import { remainingRecoveryCodes } from '../core/recovery';
-import type { AdminUser, MfaRecord, Strapi } from '../types';
+import { SUPER_ADMIN_CODE } from '../constants';
+import type { AdminUser, MfaRecord, Settings, Strapi } from '../types';
+
+function requiredBy(user: AdminUser, settings: Settings): 'all' | 'role' | 'user' | null {
+  if (settings.enforcement === 'all') return 'all';
+  if (settings.enforcement === 'roles' && (user.roles ?? []).some((role) => settings.roleIds.includes(role.id))) return 'role';
+  return settings.userIds.includes(user.id) ? 'user' : null;
+}
 
 export default ({ strapi }: { strapi: Strapi }) => ({
   // Admin users with their MFA status, for the settings page.
@@ -30,6 +37,10 @@ export default ({ strapi }: { strapi: Strapi }) => ({
         email2fa: methods.includes('email'),
         recoveryCodesLeft: remainingRecoveryCodes(record?.recoveryCodes),
         required: isRequired(user, settings),
+        // What makes it required: 'all' and 'role' cannot be switched off per user.
+        requiredBy: requiredBy(user, settings),
+        switchedOn: settings.userIds.includes(user.id),
+        isSuperAdmin: (user.roles ?? []).some((role) => role.code === SUPER_ADMIN_CODE),
         locked: Boolean(record?.lockedUntil && new Date(record.lockedUntil).getTime() > now),
         lastVerifiedAt: record?.lastVerifiedAt ?? null,
       };

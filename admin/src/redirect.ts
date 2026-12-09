@@ -8,10 +8,30 @@ const SIGN_IN = /\/admin\/(login|register|register-admin)$/;
 const COVER_LIMIT_MS = 6000;
 // The usual redirect follows the admin storing its token; this one runs if that never happens.
 const FALLBACK_REDIRECT_MS = 2500;
+// Last known master switch; while off, sign-in is not covered at all.
+const ACTIVE_KEY = 'strapi-plugin-mfa:active';
 let checking = false;
 let redirecting = false;
 
-type Status = { state?: string; adminPath?: string };
+type Status = { state?: string; active?: boolean; adminPath?: string };
+
+// A hint for the cover only; the server guard decides who gets in.
+function knownOff(): boolean {
+  try {
+    return localStorage.getItem(ACTIVE_KEY) === '0';
+  } catch {
+    return false;
+  }
+}
+
+function remember(status: Status | null) {
+  if (typeof status?.active !== 'boolean') return;
+  try {
+    localStorage.setItem(ACTIVE_KEY, status.active ? '1' : '0');
+  } catch {
+    // Storage may be blocked; the cover then always shows.
+  }
+}
 
 function readCookie(name: string): string | null {
   let value: string | null = null;
@@ -69,6 +89,7 @@ async function statusFor(token: string, request: typeof fetch): Promise<Status |
     const response = await request(`${backend}/mfa/status`, { headers: { Authorization: `Bearer ${token}` } });
     if (!response.ok) return null;
     const { data } = await response.json();
+    remember(data ?? null);
     return data ?? null;
   } catch {
     // The server-side guard still blocks every request, so a failed check is safe.
@@ -96,16 +117,18 @@ function urlOf(input: RequestInfo | URL): string {
 
 // Covers the admin as soon as a sign-in succeeds, until we know whether it needs a second step.
 async function onSignIn(response: Response, request: typeof fetch) {
-  const uncover = cover();
+  let uncover = knownOff() ? null : cover();
   try {
     const body = await response.clone().json();
     const token = body?.data?.accessToken ?? body?.data?.token;
     const status = typeof token === 'string' ? await statusFor(token, request) : null;
-    if (!needsSecondStep(status)) return uncover();
+    if (!needsSecondStep(status)) return uncover?.();
+    // Turned on since the last visit: cover now, then redirect as usual.
+    uncover ??= cover();
     // Keep it covered; check() redirects once the admin has stored its token.
     setTimeout(() => goToMfa(status?.adminPath ?? ''), FALLBACK_REDIRECT_MS);
   } catch {
-    uncover();
+    uncover?.();
   }
 }
 

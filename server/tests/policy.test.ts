@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { decideState, isRequired } from '../src/core/decide';
+import { decideState, isRequired, mfaApplies } from '../src/core/decide';
 import { createRateLimiter } from '../src/core/rate-limit';
 import { generateRecoveryCodes } from '../src/core/recovery';
-import { DEFAULT_SETTINGS, validateSettings } from '../src/services/settings';
+import { DEFAULT_SETTINGS, upgradeStored, validateSettings } from '../src/services/settings';
 import type { MfaRecord, Settings } from '../src/types';
 
-const settings = (patch: Partial<Settings> = {}): Settings => ({ ...DEFAULT_SETTINGS, ...patch });
+// Switched on with self-setup allowed: the behaviour of 2.0's "optional" policy.
+const settings = (patch: Partial<Settings> = {}): Settings => ({ ...DEFAULT_SETTINGS, active: true, allowSelfEnroll: true, ...patch });
 const user = { id: 1, roles: [{ id: 3, code: 'strapi-editor' }] };
 const record = (patch: Partial<MfaRecord> = {}): MfaRecord => ({
   id: 1,
@@ -36,12 +37,73 @@ describe('isRequired', () => {
     expect(isRequired(user, settings({ enforcement: 'roles', roleIds: [3] }))).toBe(true);
     expect(isRequired(user, settings({ enforcement: 'roles', roleIds: [1] }))).toBe(false);
   });
+
+  it('adds admins switched on one by one, in users and roles mode', () => {
+    expect(isRequired(user, settings({ userIds: [1] }))).toBe(true);
+    expect(isRequired(user, settings({ userIds: [2] }))).toBe(false);
+    expect(isRequired(user, settings({ enforcement: 'roles', roleIds: [9], userIds: [1] }))).toBe(true);
+  });
+
+  it('is never required while switched off', () => {
+    expect(isRequired(user, settings({ active: false, enforcement: 'all' }))).toBe(false);
+    expect(isRequired(user, settings({ active: false, userIds: [1] }))).toBe(false);
+  });
+});
+
+describe('master switch and self-setup', () => {
+  const now = Date.parse('2026-06-01T00:00:00.000Z');
+
+  it('is off by default for new installs', () => {
+    expect(DEFAULT_SETTINGS.active).toBe(false);
+    expect(decideState({ session: null, record: record(), user, settings: DEFAULT_SETTINGS, now })).toEqual({
+      state: 'verified',
+      exempt: true,
+    });
+  });
+
+  it('asks nobody for a code while off, even enrolled or required admins', () => {
+    const off = settings({ active: false, enforcement: 'all' });
+    expect(decideState({ session: null, record: record(), user, settings: off, now }).state).toBe('verified');
+    expect(decideState({ session: null, record: null, user, settings: off, now }).state).toBe('verified');
+  });
+
+  it('forces setup for an admin switched on one by one', () => {
+    const on = settings({ allowSelfEnroll: false, userIds: [1] });
+    expect(decideState({ session: null, record: null, user, settings: on, now }).state).toBe('enroll');
+    expect(decideState({ session: null, record: record(), user, settings: on, now }).state).toBe('challenge');
+  });
+
+  it('does not ask admins who are not required when self-setup is off, even with saved methods', () => {
+    const on = settings({ allowSelfEnroll: false });
+    expect(decideState({ session: null, record: record(), user, settings: on, now })).toEqual({ state: 'verified', exempt: true });
+    expect(mfaApplies(user, on)).toBe(false);
+    expect(mfaApplies(user, settings())).toBe(true);
+    expect(mfaApplies(user, settings({ active: false }))).toBe(false);
+  });
+});
+
+describe('upgradeStored', () => {
+  it('keeps 2.0 settings working exactly as before', () => {
+    expect(upgradeStored({ enforcement: 'optional', roleIds: [], allowEmail: false, reverifyAfterDays: 0 })).toMatchObject({
+      active: true,
+      allowSelfEnroll: true,
+      enforcement: 'users',
+    });
+    expect(upgradeStored({ enforcement: 'all' })).toMatchObject({ active: true, enforcement: 'all' });
+    expect(upgradeStored({ enforcement: 'roles', roleIds: [3] })).toMatchObject({ active: true, enforcement: 'roles' });
+  });
+
+  it('leaves new installs and new-style settings alone', () => {
+    expect(upgradeStored(null)).toBeNull();
+    const current = { ...DEFAULT_SETTINGS, active: false };
+    expect(upgradeStored(current)).toBe(current);
+  });
 });
 
 describe('decideState', () => {
   const now = Date.parse('2026-06-01T00:00:00.000Z');
 
-  it('lets unenrolled users through when MFA is optional', () => {
+  it('lets unenrolled users through when they are not required', () => {
     expect(decideState({ session: null, record: null, user, settings: settings(), now })).toEqual({
       state: 'verified',
       exempt: true,
@@ -58,7 +120,7 @@ describe('decideState', () => {
     ).toEqual({ state: 'enroll', methods: ['totp', 'email'] });
   });
 
-  it('challenges enrolled users even when MFA is optional', () => {
+  it('challenges enrolled users who are not required when self-setup is on', () => {
     expect(decideState({ session: null, record: record(), user, settings: settings(), now })).toEqual({
       state: 'challenge',
       methods: ['totp', 'recovery'],
@@ -116,9 +178,16 @@ describe('validateSettings', () => {
     expect(result).toEqual({ ok: true, value: { ...DEFAULT_SETTINGS, enforcement: 'roles', roleIds: [2, 5] } });
   });
 
+  it('reads the 2.0 policy name "optional" as selected users', () => {
+    expect(validateSettings({ enforcement: 'optional' })).toEqual({ ok: true, value: { ...DEFAULT_SETTINGS, enforcement: 'users' } });
+  });
+
   it.each([
     [null],
     [[]],
+    [{ active: 'yes' }],
+    [{ userIds: [0] }],
+    [{ allowSelfEnroll: 1 }],
     [{ enforcement: 'sometimes' }],
     [{ enforcement: 'roles', roleIds: [] }],
     [{ roleIds: ['1'] }],

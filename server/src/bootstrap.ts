@@ -45,6 +45,9 @@ export default async ({ strapi }: { strapi: Strapi }) => {
       if (!userId) return;
       await plugin.service('records').remove(userId);
       await plugin.service('sessions').removeForUser(userId);
+      if ((await plugin.service('settings').get()).userIds.includes(userId)) {
+        await plugin.service('settings').setUserRequired(userId, false);
+      }
       plugin.service('state').clear();
     },
   });

@@ -98,8 +98,25 @@ check('first admin registered', reg.status === 200 && Boolean(owner.token), JSON
 if (SESSION) check('session mode: refresh cookie set', Boolean(owner.cookie));
 
 let s = await owner.call('GET', '/mfa/status');
-check('optional policy, not enrolled: verified', s.status === 200 && s.json.data.state === 'verified', JSON.stringify(s.json));
-check('content-manager reachable while exempt', (await owner.call('GET', '/content-manager/init')).status === 200);
+check('off by default: verified without a code', s.status === 200 && s.json.data.state === 'verified' && s.json.data.active === false, JSON.stringify(s.json));
+check('content-manager reachable while off', (await owner.call('GET', '/content-manager/init')).status === 200);
+check('off: setup refused', code(await owner.call('POST', '/mfa/enroll/totp/start')) === 'MFA_NOT_ALLOWED');
+const defaults = await owner.call('GET', '/mfa/settings');
+check('off by default in settings', defaults.json?.data?.settings?.active === false && defaults.json.data.isSuperAdmin === true, JSON.stringify(defaults.json));
+
+// --- A super admin turns it on, then switches one admin on
+const turnedOn = await owner.call('PUT', '/mfa/settings', { active: true, enforcement: 'users' });
+check('turned on for selected users', turnedOn.json?.data?.active === true && turnedOn.json.data.allowSelfEnroll === false, JSON.stringify(turnedOn.json));
+s = await owner.call('GET', '/mfa/status');
+check('on, not switched on for me: no code and no setup', s.json?.data?.state === 'verified' && s.json.data.account.canSetUp === false, JSON.stringify(s.json?.data));
+check('on, not switched on for me: setup refused', code(await owner.call('POST', '/mfa/enroll/totp/start')) === 'MFA_NOT_ALLOWED');
+check('per-user switch needs a boolean', (await owner.call('PUT', `/mfa/users/${OWNER_ID}/required`, { required: 'yes' })).status === 400);
+check('per-user switch for a missing user is 404', (await owner.call('PUT', '/mfa/users/999999/required', { required: true })).status === 404);
+const switched = await owner.call('PUT', `/mfa/users/${OWNER_ID}/required`, { required: true });
+check('super admin switches an admin on', switched.status === 200, JSON.stringify(switched.json));
+s = await owner.call('GET', '/mfa/status');
+check('switched on: setup forced', s.json?.data?.state === 'enroll', JSON.stringify(s.json?.data));
+check('switched on: admin API blocked until setup', code(await owner.call('GET', '/content-manager/init')) === 'MFA_REQUIRED');
 
 // --- Enrol the authenticator app
 const start = await owner.call('POST', '/mfa/enroll/totp/start');
@@ -171,7 +188,7 @@ const users = await second.call('GET', '/mfa/users');
 const me = users.json?.data?.find((u) => u.email === EMAIL);
 check('users list shows the app', users.status === 200 && me?.totp === true, JSON.stringify(users.json));
 const settings = await second.call('GET', '/mfa/settings');
-check('settings readable', settings.status === 200 && settings.json.data.settings.enforcement === 'optional' && settings.json.data.keySource === 'encryptionKey', JSON.stringify(settings.json));
+check('settings readable', settings.status === 200 && settings.json.data.settings.enforcement === 'users' && settings.json.data.settings.userIds.includes(OWNER_ID) && settings.json.data.keySource === 'encryptionKey', JSON.stringify(settings.json));
 check('roles policy without roles refused', (await second.call('PUT', '/mfa/settings', { enforcement: 'roles', roleIds: [] })).status === 400);
 check('policy set to everyone', (await second.call('PUT', '/mfa/settings', { enforcement: 'all', reverifyAfterDays: 0 })).json?.data?.enforcement === 'all');
 check('own MFA cannot be reset from the admin endpoint', (await second.call('POST', `/mfa/users/${OWNER_ID}/reset`)).status === 400);
@@ -198,6 +215,8 @@ const pair = await Promise.all([c1, c2].map((c) => c.call('POST', '/mfa/verify',
 check('one recovery code used in parallel: exactly one accepted', pair.filter((r) => r.status === 200).length === 1, pair.map((r) => r.status).join(','));
 
 db.prepare('update mfa_sessions set verified_at = ? where user_id = ?').run(Date.now() - 20 * 60_000, OWNER_ID);
+check('stale sign-in needs a fresh code to change the policy', code(await second.call('PUT', '/mfa/settings', { reverifyAfterDays: 0 })) === 'MFA_STEP_UP');
+check('stale sign-in needs a fresh code to switch an admin', code(await second.call('PUT', `/mfa/users/${OWNER_ID}/required`, { required: true })) === 'MFA_STEP_UP');
 check('stale sign-in needs a fresh code to create recovery codes', code(await second.call('POST', '/mfa/recovery-codes')) === 'MFA_STEP_UP');
 check('stale sign-in needs a fresh code to remove the app', code(await second.call('DELETE', '/mfa/factors/totp')) === 'MFA_STEP_UP');
 await nextStep();
@@ -213,7 +232,8 @@ check('replacing the app from a fresh sign-in', (await second.call('POST', '/mfa
 check('replacing the app signs the other device out of MFA', (await other.call('GET', '/content-manager/init')).status === 403);
 check('the replacing sign-in still works', (await second.call('GET', '/content-manager/init')).status === 200);
 
-check('policy back to optional', (await second.call('PUT', '/mfa/settings', { enforcement: 'optional', roleIds: [], allowEmail: false, reverifyAfterDays: 0 })).status === 200);
+check('policy back to selected users', (await second.call('PUT', '/mfa/settings', { enforcement: 'users', roleIds: [], allowEmail: false, reverifyAfterDays: 0 })).status === 200);
+check('policy changes keep the per-user list', (await second.call('GET', '/mfa/settings')).json?.data?.settings?.userIds?.includes(OWNER_ID));
 const role = (await second.call('POST', '/admin/roles', { name: `MFA helper ${Date.now()}`, description: 'test' })).json?.data;
 const setPerms = (actions) => second.call('PUT', `/admin/roles/${role.id}/permissions`, { permissions: actions.map((action) => ({ action, subject: null, conditions: [], properties: {} })) });
 await setPerms(['plugin::mfa.settings.read', 'plugin::mfa.users.reset']);
@@ -225,16 +245,30 @@ helper.token = registered.json?.data?.token;
 check('helper admin registered', Boolean(helper.token), JSON.stringify(registered.json));
 check('helper without admin::users.read cannot list admins', (await helper.call('GET', '/mfa/users')).status === 403);
 check('helper without admin::users.read cannot reset', (await helper.call('POST', `/mfa/users/${OWNER_ID}/reset`)).status === 403);
-await setPerms(['plugin::mfa.settings.read', 'plugin::mfa.users.reset', 'admin::users.read']);
+await setPerms(['plugin::mfa.settings.read', 'plugin::mfa.settings.update', 'plugin::mfa.users.reset', 'admin::users.read']);
 const helper2 = await login(helperEmail, 'HelperPass123!', 'helper');
 check('helper can read the users list', (await helper2.call('GET', '/mfa/users')).status === 200);
 check('non-super-admin cannot reset a super admin', code(await helper2.call('POST', `/mfa/users/${OWNER_ID}/reset`)) === 'MFA_FORBIDDEN');
+check('non-super-admin cannot switch a super admin off', code(await helper2.call('PUT', `/mfa/users/${OWNER_ID}/required`, { required: false })) === 'MFA_FORBIDDEN');
+check('non-super-admin cannot turn MFA off', code(await helper2.call('PUT', '/mfa/settings', { active: false })) === 'MFA_FORBIDDEN');
+check('policy body cannot change the per-user list', (await helper2.call('PUT', '/mfa/settings', { userIds: [] })).json?.data?.userIds?.includes(OWNER_ID));
+check('helper switches themselves on', (await helper2.call('PUT', `/mfa/users/${created.id}/required`, { required: true })).status === 200);
 check('reset of a missing user is 404', (await second.call('POST', '/mfa/users/999999/reset')).status === 404);
 await helper2.call('POST', '/mfa/enroll/totp/start');
 check('helper has an MFA row', Boolean(db.prepare('select id from mfa_users where user_id = ?').get(created.id)));
 await second.call('DELETE', `/admin/users/${created.id}`);
 check('deleting an admin deletes their MFA rows', !db.prepare('select id from mfa_users where user_id = ?').get(created.id));
+check('deleting an admin drops them from the per-user list', !(await second.call('GET', '/mfa/settings')).json?.data?.settings?.userIds?.includes(created.id));
 await second.call('DELETE', `/admin/roles/${role.id}`);
+
+// --- Off means plain Strapi; on again asks the same sign-in
+check('master switch off', (await second.call('PUT', '/mfa/settings', { active: false })).json?.data?.active === false);
+const plain = await login();
+s = await plain.call('GET', '/mfa/status');
+check('off: a new sign-in needs no code', s.json?.data?.state === 'verified' && s.json.data.active === false, JSON.stringify(s.json?.data));
+check('off: admin API open without a code', (await plain.call('GET', '/content-manager/init')).status === 200);
+check('master switch back on', (await second.call('PUT', '/mfa/settings', { active: true })).json?.data?.active === true);
+check('on again: that sign-in must now enter a code', code(await plain.call('GET', '/content-manager/init')) === 'MFA_REQUIRED');
 
 // --- Sign-out ends MFA for that sign-in
 const before = db.prepare('select count(*) as n from mfa_sessions where user_id = ?').get(OWNER_ID).n;

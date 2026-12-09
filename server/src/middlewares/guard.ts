@@ -37,6 +37,10 @@ export default (strapi: Strapi) =>
     const userId = adminUserId(strapi, token);
     if (userId === null || isAllowedWhilePending(ctx.method, ctx.path)) return next();
 
+    // Switched off: no lookups, Strapi behaves as if the plugin were absent.
+    const settings = await strapi.plugin('mfa').service('settings').get();
+    if (!settings.active) return next();
+
     const current = await strapi.plugin('mfa').service('state').resolve(token, userId);
     if (current.state === 'verified') return next();
 

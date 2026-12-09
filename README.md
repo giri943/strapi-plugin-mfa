@@ -24,8 +24,9 @@ Free and open source. No Strapi Enterprise licence needed.
 - **Authenticator apps (TOTP).** Google Authenticator, Microsoft Authenticator, 1Password, Authy, Bitwarden or any other app. Setup is one QR code.
 - **Recovery codes.** Ten single-use codes for the day someone loses their phone.
 - **Email codes, if you want them.** Optional, off by default.
-- **You decide who needs it.** Everyone, only certain roles, or let each admin choose.
-- **An overview for super admins.** See who has set it up and who is locked out, and reset anyone in one click.
+- **Off until you turn it on.** Installing changes nothing: admins sign in as usual until a super admin switches it on.
+- **You decide who needs it.** Switch it on admin by admin, for certain roles, or for everyone.
+- **An overview for super admins.** See who has set it up and who is locked out, switch anyone on or off, and reset anyone in one click.
 - **Enforced on the server.** Until the code is entered, the admin API refuses every request. It is not just a screen in front of the dashboard.
 - **Safe defaults.** Lockout after 5 wrong codes, codes can't be reused (even by parallel requests), secrets are encrypted in the database, and changing your methods asks for a fresh code first.
 
@@ -102,13 +103,18 @@ npm run build && npm run develop
 yarn build && yarn develop
 ```
 
-Nothing changes for anyone yet. That is on purpose: you choose when to switch it on.
+Nothing changes for anyone yet: two-step verification starts **off**, and admins sign in with only their password until a super admin turns it on.
 
 ## Switch it on for your team
 
-Go to **Settings → Two-step verification → Policy and users**, set **Who must use two-step verification** to **Everyone** (or pick roles), and save.
+Go to **Settings → Two-step verification → Policy and users**:
 
-The next time each admin signs in, they are walked through setup:
+1. Turn **Two-step verification** on.
+2. Choose **Who must use two-step verification**: the admins you switch on in the list, **Everyone**, or **Admins with selected roles** (plus the list).
+3. Save.
+4. In **Admin users**, use the **Required** switch to turn it on or off for one admin. Each switch saves straight away.
+
+Admins who must use it are walked through setup at their next click (or next sign-in):
 
 1. Scan the QR code with an authenticator app.
 2. Type the 6-digit code the app shows.
@@ -123,15 +129,18 @@ Admins can replace their phone, turn on email codes (if allowed) or get new reco
 | Situation | What to do |
 | --- | --- |
 | Lost or new phone | Sign in with a recovery code, then set up the new phone under **My account**. |
+| Someone should not need it for now | Switch off **Required** next to their name. Their setup is kept for when you switch it back on. |
 | No recovery codes either | Ask a super admin to press **Reset** next to their name in **Policy and users**. |
 | Too many wrong codes | Wait 15 minutes, or ask for a reset. |
-| Every super admin is locked out | Set `enabled: false` inside the plugin's `config`, restart, sign in, reset who needs it, then set it back to `true`. |
+| Every super admin is locked out | Set `enabled: false` inside the plugin's `config`, restart, sign in, turn two-step verification off or reset who needs it, then set `enabled` back to `true`. |
 
 ## Settings
 
 | Option in the admin | What it does |
 | --- | --- |
-| Who must use two-step verification | **Optional** (each admin decides), **Everyone**, or **Selected roles**. |
+| Two-step verification | **Off** (default): nobody is asked for a code, and Strapi works exactly as without the plugin. **On**: the admins chosen below are. Only a super admin can switch it. |
+| Who must use two-step verification | **Admins switched on in the list** (the **Required** switch on each row), **Everyone**, or **Admins with selected roles** plus the list. |
+| Others may turn it on for themselves | Lets admins who are not required set it up under **My account**. Off by default. |
 | Allow email codes | Lets admins get codes by email instead of, or as well as, an app. Email is the weaker choice, so it is off by default. Turning it off later stops new email setups; admins who only have email keep it. |
 | Ask again after (days) | `0` asks once per login. Any other number asks again after that many days, even in an open session. |
 
@@ -158,7 +167,9 @@ Email codes go out through Strapi's own email plugin, so they work with whatever
 - Upgrading from Strapi 4? Version 2 uses the same `mfa_users` and `mfa_sessions` tables as version 1.
 - On an older Strapi 5 release, a fresh `npm install` or `yarn install` without a lockfile can add a newer `@strapi/admin` next to the one your Strapi uses. Two admin versions in one build can break the admin, for example by signing you out right after login. `npm ls @strapi/admin` (or `yarn why @strapi/admin`) should show one version; if not, add `@strapi/admin` (and the other `@strapi/*` packages) at your Strapi version to `package.json`.
 - Two tables are added: `mfa_users` and `mfa_sessions`. They are hidden from the Content Manager.
-- Seeing the users list or resetting someone also needs Strapi's own **Users → Read** permission, and only a super admin can reset a super admin.
+- Seeing the users list, switching someone on or off, or resetting someone also needs Strapi's own **Users → Read** permission. Only a super admin can switch off or reset a super admin, or turn two-step verification on or off.
+- Changing the policy, a **Required** switch or a reset asks for your own code first if you use two-step verification and signed in more than 15 minutes ago.
+- Upgrading from 2.0 or 1.x? Your saved policy keeps working as before: it is switched on, and admins who set it up for themselves keep being asked. New installs start off.
 - Running several Strapi servers? Changes such as a reset reach the other servers within 15 seconds.
 
 How it protects you, and its OWASP Top 10 review, are in [docs/security.md](docs/security.md).

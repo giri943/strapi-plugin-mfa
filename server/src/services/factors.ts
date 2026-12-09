@@ -1,4 +1,4 @@
-import { challengeMethods, isRequired } from '../core/decide';
+import { challengeMethods, isRequired, mfaApplies } from '../core/decide';
 import { emailCodeMatches, generateEmailCode, hashEmailCode } from '../core/email-code';
 import { qrSvg } from '../core/qr';
 import { consumeRecoveryCode, generateRecoveryCodes, remainingRecoveryCodes } from '../core/recovery';
@@ -144,8 +144,14 @@ export default ({ strapi }: { strapi: Strapi }) => {
     return { ok: true, data: { recoveryCodesLeft: left } };
   };
 
+  const withRoles = async (user: AdminUser): Promise<AdminUser> =>
+    user.roles ? user : ((await strapi.db.query('admin::user').findOne({ where: { id: user.id }, populate: ['roles'] })) ?? user);
+
   // Enrolment changes factors, so a token waiting for a code must never reach it.
   const canEnroll = async (token: string, user: AdminUser): Promise<Failure | null> => {
+    if (!mfaApplies(await withRoles(user), await settings().get())) {
+      return fail(403, 'MFA_NOT_ALLOWED', 'Two-step verification is not turned on for your account.');
+    }
     const current = await state().resolve(token, user.id, user);
     if (current.state === 'challenge') {
       return fail(403, 'MFA_REQUIRED', 'Verify your sign-in before changing MFA settings.');
@@ -397,6 +403,11 @@ export default ({ strapi }: { strapi: Strapi }) => {
         strapi.log.info(`[mfa] Admin user ${user.id} removed ${factor}`);
         return { ok: true, data: { removed: true } };
       });
+    },
+
+    // Admin actions that weaken or change sign-in for others need the actor's fresh code.
+    async requireFreshCode(token: string, actorId: number): Promise<Failure | null> {
+      return requireRecentCode(token, await records().find(actorId));
     },
 
     // Admin action: wipes a user's factors and signs out their verified tokens.
