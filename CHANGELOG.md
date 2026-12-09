@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0
+
+Same code as `2.1.0-beta.0`, now tested from npm in a real project.
+
 ## 2.1.0-beta.0
 
 - **Off until a super admin turns it on.** A new master switch, off for new installs: admins sign in with only a password, the admin API is not checked, the sign-in screen is not covered, and setup is refused. Only a super admin can switch it on or off.

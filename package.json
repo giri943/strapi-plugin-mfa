@@ -1,6 +1,6 @@
 {
   "name": "strapi-plugin-mfa",
-  "version": "2.1.0-beta.0",
+  "version": "2.1.0",
   "description": "Two-factor authentication (2FA / MFA) for the Strapi 5 admin panel. TOTP authenticator apps, recovery codes and optional email codes, off until a super admin turns it on, then required per user, per role or for everyone. Works on every Strapi 5 release. Free, no Enterprise licence.",
   "license": "MIT",
   "author": "Girish Soman (https://github.com/giri943)",
